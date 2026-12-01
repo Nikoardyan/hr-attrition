@@ -1,509 +1,807 @@
-"""Sentinel — HR Attrition Intelligence. Ultra-premium dark UI + SHAP explainability."""
+"""
+Sentinel — HR Attrition Intelligence Platform
+Enterprise Decision Support System powered by Machine Learning & SHAP Explainability.
+"""
+import io
+import json
 import os
 from pathlib import Path
-
-import math
 
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import requests
-import io
 import streamlit as st
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
-from reportlab.lib import colors
+import textwrap as tw_pdf
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
-
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "data" / "raw" / "WA_Fn-UseC_-HR-Employee-Attrition.csv"
 
-@st.cache_data
-def load_sample_csv():
-    try:
-        df_sample = pd.read_csv(DATA_PATH)
-        return df_sample.sample(15, random_state=42).to_csv(index=False).encode('utf-8')
-    except:
-        return b""
-
+# ── Page Configuration ────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Sentinel · HR Attrition Intelligence",
-    page_icon="◆",
+    page_title="Sentinel · HR Retention Analytics",
+    page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ── Design system (ultra-premium · glass · teal/emerald) ─────────────────────
+# ── Clean Enterprise B2B Design System (Tailwind / Slate Inspired) ────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
-    --bg:#06080c; --glass:rgba(20,28,40,0.55); --glass-2:rgba(26,36,50,0.45);
-    --border:rgba(255,255,255,0.08); --hair:rgba(255,255,255,0.06);
-    --text:#eaf1f7; --muted:#8a97a8; --faint:#56616f;
-    --accent:#2dd4bf; --accent-2:#10b981; --accent-dim:rgba(45,212,191,0.12);
-    --low:#2dd4bf; --medium:#f59e0b; --high:#f43f5e;
+    --bg-main: #0b0f19;
+    --card-bg: #131b2e;
+    --card-border: #1e293b;
+    --card-hover: #26334d;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    
+    --brand: #0284c7;
+    --brand-light: #38bdf8;
+    
+    --status-safe: #10b981;
+    --status-safe-bg: rgba(16, 185, 129, 0.12);
+    --status-warning: #f59e0b;
+    --status-warning-bg: rgba(245, 158, 11, 0.12);
+    --status-danger: #f43f5e;
+    --status-danger-bg: rgba(244, 63, 94, 0.12);
 }
-.stApp {
-    background:
-        radial-gradient(1100px 600px at 8% -10%, rgba(45,212,191,0.13), transparent 55%),
-        radial-gradient(900px 600px at 100% 0%, rgba(16,185,129,0.09), transparent 50%),
-        radial-gradient(700px 700px at 85% 110%, rgba(56,189,248,0.06), transparent 55%),
-        var(--bg);
-    color:var(--text); font-family:'DM Sans',sans-serif;
+
+/* FORCE FULL DARK THEME ON STREAMLIT ROOT & ALL VIEWPORTS */
+html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"], .stApp, section.main, .main {
+    background-color: #0b0f19 !important;
+    color: #f8fafc !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
 }
-.stApp::before {
-    content:''; position:fixed; inset:0; pointer-events:none; z-index:9999; opacity:.035; mix-blend-mode:overlay;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+/* Hide default menus but KEEP sidebar control button visible */
+#MainMenu { visibility: hidden; }
+footer { visibility: hidden; }
+
+header[data-testid="stHeader"] {
+    background-color: transparent !important;
 }
-#MainMenu, footer, header { visibility:hidden; }
-.block-container { padding:1.4rem 2.6rem 3rem !important; max-width:1320px; }
-h1,h2,h3,h4 { font-family:'Sora',sans-serif; color:var(--text); letter-spacing:-0.6px; }
-p, span, label, div { color:var(--text); }
 
-section[data-testid="stSidebar"] {
-    background:linear-gradient(180deg, rgba(11,16,24,0.85), rgba(6,9,13,0.95));
-    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-right:1px solid var(--border);
+/* Ensure the sidebar reopen/collapse button is always visible & stylish */
+[data-testid="stSidebarCollapsedControl"] {
+    visibility: visible !important;
+    display: flex !important;
+    background-color: #131b2e !important;
+    border: 1px solid #1e293b !important;
+    border-radius: 8px !important;
+    color: #f8fafc !important;
+    margin-left: 0.75rem !important;
+    margin-top: 0.5rem !important;
+    z-index: 999999 !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+    cursor: pointer !important;
 }
-section[data-testid="stSidebar"] .block-container { padding-top:1.4rem; }
-.brand { display:flex; align-items:center; gap:13px; padding:2px 4px 18px; border-bottom:1px solid var(--hair); margin-bottom:18px; }
-.brand svg { filter:drop-shadow(0 4px 14px rgba(45,212,191,0.45)); animation:glow 3.5s ease-in-out infinite; }
-@keyframes glow { 0%,100%{filter:drop-shadow(0 4px 14px rgba(45,212,191,0.35))} 50%{filter:drop-shadow(0 4px 22px rgba(45,212,191,0.65))} }
-.brand-name { font-family:'Sora',sans-serif; font-size:19px; font-weight:700; color:#fff; line-height:1; }
-.brand-sub { font-size:10.5px; color:var(--faint); letter-spacing:1.6px; text-transform:uppercase; margin-top:5px; }
-/* Radio buttons fallback for Safari */
-section[data-testid="stSidebar"] .stRadio > label { display:none; }
-section[data-testid="stSidebar"] .stRadio [role="radiogroup"] { gap:6px; }
-section[data-testid="stSidebar"] .stRadio [role="radiogroup"] label {
-    border-radius:12px !important;
-    padding:8px 12px !important;
-    font-family:'DM Sans',sans-serif !important; 
-    font-size:14px !important;
+[data-testid="stSidebarCollapsedControl"]:hover {
+    background-color: #1e293b !important;
+    border-color: #38bdf8 !important;
 }
-.side-card { background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-    border:1px solid var(--border); border-radius:15px; padding:15px 16px; margin-top:14px;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,0.05); }
-.side-label { font-size:10px; letter-spacing:1.4px; text-transform:uppercase; color:var(--faint); margin-bottom:9px; }
-.side-row { display:flex; align-items:center; justify-content:space-between; font-size:12.5px; color:var(--muted); margin:6px 0; }
-.dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent);
-    box-shadow:0 0 0 4px rgba(45,212,191,0.15); animation:pulse 2.2s infinite; margin-right:7px; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+[data-testid="stSidebarCollapsedControl"] svg {
+    fill: #38bdf8 !important;
+    stroke: #38bdf8 !important;
+}
+.block-container {
+    padding: 1.5rem 2.5rem 3rem !important;
+    max-width: 1360px;
+    background-color: transparent !important;
+}
 
-.topbar { display:flex; align-items:flex-end; justify-content:space-between; padding-bottom:18px; margin-bottom:24px;
-    border-bottom:1px solid var(--hair); animation:fadeup .6s ease both; }
-.eyebrow { font-size:11px; letter-spacing:2.5px; text-transform:uppercase; color:var(--accent); font-weight:600; }
-.h-title { font-size:30px; font-weight:800; margin-top:8px;
-    background:linear-gradient(120deg,#ffffff 30%,#5eead4); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
-.h-sub { font-size:13.5px; color:var(--muted); margin-top:5px; }
-.env-pill { display:inline-flex; align-items:center; gap:8px; font-size:12px; font-weight:500; color:#7ff0e1;
-    background:var(--accent-dim); border:1px solid rgba(45,212,191,0.3); border-radius:100px; padding:8px 15px;
-    white-space:nowrap; box-shadow:0 4px 18px rgba(45,212,191,0.1); }
-@keyframes fadeup { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+/* Sidebar Full Dark Styling */
+section[data-testid="stSidebar"], [data-testid="stSidebarContent"], [data-testid="stSidebarNav"] {
+    background-color: #0d1322 !important;
+    border-right: 1px solid var(--card-border) !important;
+}
+section[data-testid="stSidebar"] .block-container {
+    padding-top: 1.5rem;
+}
+section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] span, section[data-testid="stSidebar"] div {
+    color: #94a3b8;
+}
 
-.kpi-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:15px; margin-bottom:8px; animation:fadeup .7s ease both; animation-delay:.05s; }
-.kpi { background:var(--glass); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
-    border:1px solid var(--border); border-radius:18px; padding:19px 21px; position:relative; overflow:hidden;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.3); transition:all .25s ease; }
-.kpi:hover { transform:translateY(-3px); border-color:rgba(45,212,191,0.35); box-shadow:inset 0 1px 0 rgba(255,255,255,0.08), 0 16px 40px rgba(45,212,191,0.12); }
-.kpi::after { content:''; position:absolute; inset:0 0 auto 0; height:2px; background:linear-gradient(90deg,var(--accent),transparent); opacity:.7; }
-.kpi-label { font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--faint); }
-.kpi-value { font-family:'JetBrains Mono',monospace; font-size:31px; font-weight:600; color:#fff; margin-top:10px; line-height:1; }
-.kpi-foot { font-size:12px; color:var(--muted); margin-top:8px; }
+/* Top Executive Hero Banner */
+.hero-banner {
+    background: linear-gradient(135deg, #0e172a 0%, #0f2038 50%, #111c33 100%);
+    border: 1px solid #1e293b;
+    border-radius: 12px;
+    padding: 1.4rem 1.75rem;
+    margin-bottom: 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.5rem;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
+    position: relative;
+    overflow: hidden;
+}
+.hero-banner::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, #0284c7, #38bdf8, #10b981);
+}
+.hero-left {
+    flex: 1;
+}
+.hero-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #38bdf8;
+    background: rgba(2, 132, 199, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-bottom: 0.5rem;
+}
+.live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #10b981;
+    display: inline-block;
+}
+.hero-title {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: #f8fafc !important;
+    letter-spacing: -0.025em;
+    margin: 0 0 0.35rem 0;
+}
+.hero-desc {
+    font-size: 0.88rem;
+    color: #94a3b8 !important;
+    margin: 0;
+    line-height: 1.5;
+}
+.hero-metrics {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+.hero-metric-item {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    padding: 0.65rem 0.95rem;
+    min-width: 110px;
+    text-align: right;
+}
+.m-label {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #64748b;
+    letter-spacing: 0.04em;
+}
+.m-val {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin: 2px 0;
+}
+.m-sub {
+    display: block;
+    font-size: 0.7rem;
+    color: #94a3b8;
+}
+.text-brand { color: #38bdf8; }
+.text-accent { color: #818cf8; }
+.text-emerald { color: #10b981; }
 
-.panel { background:var(--glass-2); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
-    border:1px solid var(--border); border-radius:20px; padding:22px 24px; margin-bottom:16px;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 36px rgba(0,0,0,0.28); animation:fadeup .7s ease both; }
-.section-h { font-size:12px; font-weight:600; color:var(--accent); text-transform:uppercase; letter-spacing:1.6px;
-    margin:6px 0 14px; display:flex; align-items:center; gap:11px; }
-.section-h::after { content:''; flex:1; height:1px; background:var(--hair); }
+/* Preset Command Bar */
+.preset-box {
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+}
+.preset-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+}
+.preset-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #38bdf8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.preset-summary-pill {
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.2);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    color: #cbd5e1;
+    margin-top: 0.6rem;
+    line-height: 1.5;
+}
 
-.stSelectbox div[data-baseweb="select"] > div, .stNumberInput div[data-baseweb="input"], .stNumberInput input {
-    background:rgba(14,20,29,0.95) !important; border:1px solid var(--border) !important; border-radius:11px !important;
-    color:var(--text) !important; font-family:'DM Sans',sans-serif !important; }
-.stSelectbox div[data-baseweb="select"] > div:focus-within, .stNumberInput div[data-baseweb="input"]:focus-within {
-    border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(45,212,191,0.15) !important; }
-div[data-testid="stNumberInput"] input, div[data-testid="stNumberInput"] input:focus {
-    -webkit-box-shadow:0 0 0 1000px rgba(14,20,29,0.98) inset !important;
-    -webkit-text-fill-color:#eaf1f7 !important; background-color:rgba(14,20,29,0.98) !important;
-    color:#eaf1f7 !important; caret-color:var(--accent) !important; border:none !important; }
-[data-baseweb="popover"] > div, ul[role="listbox"], div[role="listbox"],
-div[data-baseweb="select-dropdown"], div[data-baseweb="menu"] {
-    background:rgba(11,16,24,0.98) !important; border:1px solid rgba(255,255,255,0.14) !important;
-    border-radius:13px !important; backdrop-filter:blur(20px) !important;
-    -webkit-backdrop-filter:blur(20px) !important;
-    box-shadow:0 20px 50px rgba(0,0,0,0.7) !important; }
-[role="option"], li[data-baseweb="menu-item"] {
-    background:rgba(11,16,24,0.98) !important; color:var(--muted) !important;
-    font-family:'DM Sans',sans-serif !important; font-size:14px !important; }
-[role="option"]:hover, li[data-baseweb="menu-item"]:hover {
-    background:rgba(45,212,191,0.16) !important; color:#7ff0e1 !important; }
-/* Force selects in popover juga */
-[data-baseweb="popover"] *, [data-baseweb="menu"] * {
-    background-color:transparent; color:var(--muted); }
-.stSlider [data-baseweb="slider"] [role="slider"] { background:var(--accent) !important; box-shadow:0 0 0 4px rgba(45,212,191,0.2) !important; }
-div[data-testid="stSliderTickBarMin"], div[data-testid="stSliderTickBarMax"] { color:var(--faint) !important; }
-.stSlider [data-baseweb="slider"] > div > div { background:var(--accent) !important; }
-label, .stSelectbox label, .stNumberInput label, .stSlider label { color:var(--muted) !important; font-size:13px !important; }
+/* Cards & Containers */
+.card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+}
+.card-header {
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
 
-.stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
-    background:linear-gradient(135deg,var(--accent-2),var(--accent)) !important; color:#042620 !important;
-    border:none !important; border-radius:13px !important; padding:15px 30px !important; font-family:'Sora',sans-serif !important;
-    font-size:15px !important; font-weight:700 !important; letter-spacing:.3px !important; transition:all .25s !important;
-    box-shadow:0 10px 30px rgba(45,212,191,0.32) !important; }
-.stButton > button:hover, .stFormSubmitButton > button:hover, .stDownloadButton > button:hover { transform:translateY(-2px) !important; box-shadow:0 16px 40px rgba(45,212,191,0.5) !important; }
+/* Form Container Dark Override */
+div[data-testid="stForm"] {
+    background-color: #131b2e !important;
+    border: 1px solid #1e293b !important;
+    border-radius: 12px !important;
+    padding: 1.5rem !important;
+}
 
-.verdict { display:flex; align-items:center; gap:20px; padding:24px 26px; border-radius:18px; border:1px solid var(--border);
-    margin-bottom:16px; animation:fadeup .5s ease both; background:var(--glass); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,0.06), 0 16px 44px rgba(0,0,0,0.32); }
-.verdict.low{box-shadow:inset 0 1px 0 rgba(255,255,255,0.06),0 16px 44px rgba(45,212,191,0.14)}
-.verdict.medium{box-shadow:inset 0 1px 0 rgba(255,255,255,0.06),0 16px 44px rgba(245,158,11,0.14)}
-.verdict.high{box-shadow:inset 0 1px 0 rgba(255,255,255,0.06),0 16px 44px rgba(244,63,94,0.16)}
-.verdict-lab { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:1.4px; }
-.verdict-pred { font-family:'Sora',sans-serif; font-size:24px; font-weight:700; margin-top:5px; }
-.badge { display:inline-flex; align-items:center; gap:7px; padding:7px 16px; border-radius:100px; font-size:13px; font-weight:600; margin-left:auto; }
-.badge.low{background:rgba(45,212,191,0.18);color:#5eead4} .badge.medium{background:rgba(245,158,11,0.18);color:#fbbf24} .badge.high{background:rgba(244,63,94,0.18);color:#fb7185}
+/* All Inputs: Selectbox, NumberInput, Text, Sliders Dark Override */
+div[data-baseweb="select"] > div {
+    background-color: #0f172a !important;
+    border: 1px solid #1e293b !important;
+    border-radius: 8px !important;
+    color: #f8fafc !important;
+}
+div[data-baseweb="select"] * {
+    color: #f8fafc !important;
+}
 
-.ring-wrap { position:relative; width:230px; height:230px; margin:6px auto; }
-.ring-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-.ring-num { font-family:'JetBrains Mono',monospace; font-size:46px; font-weight:600; color:#fff; line-height:1; }
-.ring-lab { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1.4px; margin-top:7px; }
+div[data-baseweb="input"], div[data-baseweb="base-input"] {
+    background-color: #0f172a !important;
+    border: 1px solid #1e293b !important;
+    border-radius: 8px !important;
+}
 
-.rec-box { background:rgba(255,255,255,0.03); border:1px solid var(--border); border-left:3px solid var(--accent);
-    border-radius:13px; padding:17px 20px; font-size:14px; color:#cbd5e1; line-height:1.75; margin-top:14px; }
-.legend { display:flex; gap:18px; font-size:12px; color:var(--muted); margin:2px 0 6px; }
-.legend b { font-weight:600; }
-.lg-dot { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:6px; vertical-align:middle; }
+input, [data-testid="stNumberInput"] input {
+    background-color: #0f172a !important;
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    caret-color: #38bdf8 !important;
+    border: none !important;
+}
 
-div[data-testid="stDataFrame"] { border:1px solid var(--border); border-radius:13px; overflow:hidden; }
-hr { border-color:var(--hair) !important; }
-.stAlert { background:var(--glass) !important; border:1px solid var(--border) !important; border-radius:13px !important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
-.tech-chip { background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:13px; padding:15px; transition:all .22s ease; }
-.tech-chip:hover { border-color:rgba(45,212,191,0.3); transform:translateY(-2px); }
-.tech-k { font-size:10px; letter-spacing:1px; text-transform:uppercase; font-weight:600; }
-.tech-v { font-size:13px; color:#cbd5e1; margin-top:5px; }
+/* Dropdown popovers / menus */
+div[data-baseweb="popover"], div[data-baseweb="popover"] > div, 
+ul[role="listbox"], li[role="option"], div[role="listbox"], div[data-baseweb="menu"] {
+    background-color: #0d1322 !important;
+    color: #cbd5e1 !important;
+    border: 1px solid #1e293b !important;
+}
+li[role="option"]:hover, li[data-baseweb="menu-item"]:hover {
+    background-color: #1e293b !important;
+    color: #38bdf8 !important;
+}
+
+/* Form inputs & labels clean styling */
+label, p, span, .stSelectbox label, .stSlider label, .stNumberInput label {
+    font-size: 0.82rem !important;
+    font-weight: 500 !important;
+    color: #94a3b8 !important;
+}
+
+/* Tabs Styling */
+div[data-testid="stTabs"] {
+    background-color: transparent !important;
+}
+div[data-baseweb="tab-list"] {
+    gap: 8px;
+    border-bottom: 1px solid var(--card-border) !important;
+    background-color: transparent !important;
+}
+div[data-baseweb="tab-list"] button[data-baseweb="tab"] {
+    padding: 8px 16px;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--text-secondary) !important;
+    background-color: transparent !important;
+    border-radius: 6px 6px 0 0;
+    border: none !important;
+}
+div[data-baseweb="tab-list"] button[aria-selected="true"] {
+    color: var(--brand-light) !important;
+    border-bottom: 2px solid var(--brand-light) !important;
+    background-color: transparent !important;
+}
+
+/* KPI Metric Cards */
+.kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+.kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 1.1rem 1.25rem;
+}
+.kpi-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+.kpi-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0.4rem 0 0.2rem;
+    font-family: 'JetBrains Mono', monospace;
+}
+.kpi-desc {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+/* Verdict Banner */
+.verdict-box {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.25rem 1.5rem;
+    border-radius: 10px;
+    margin-bottom: 1.25rem;
+    border: 1px solid transparent;
+}
+.verdict-box.safe {
+    background: var(--status-safe-bg);
+    border-color: rgba(16, 185, 129, 0.3);
+}
+.verdict-box.warning {
+    background: var(--status-warning-bg);
+    border-color: rgba(245, 158, 11, 0.3);
+}
+.verdict-box.danger {
+    background: var(--status-danger-bg);
+    border-color: rgba(244, 63, 94, 0.3);
+}
+
+.verdict-label {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.verdict-main {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-top: 0.2rem;
+}
+.verdict-pill {
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+.verdict-pill.safe { background: var(--status-safe); color: #022c22; }
+.verdict-pill.warning { background: var(--status-warning); color: #451a03; }
+.verdict-pill.danger { background: var(--status-danger); color: #fff; }
+
+/* Buttons */
+.stButton > button, .stDownloadButton > button {
+    background-color: var(--brand) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+    border: none !important;
+    border-radius: 8px !important;
+    padding: 0.65rem 1.5rem !important;
+    font-size: 0.92rem !important;
+    transition: all 0.15s ease !important;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+    background-color: #0369a1 !important;
+}
+
+.recommendation-box {
+    background: #0f172a;
+    border-left: 3px solid var(--brand);
+    border-radius: 0 8px 8px 0;
+    padding: 1rem 1.25rem;
+    font-size: 0.9rem;
+    color: #cbd5e1;
+    line-height: 1.6;
+}
 </style>
 """, unsafe_allow_html=True)
 
 
-def render_ring(pct, c1, c2):
-    circ = 578
-    offset = circ * (1 - pct / 100)
-    return f"""
-    <div class="ring-wrap">
-      <svg viewBox="0 0 220 220" width="230" height="230">
-        <defs>
-          <linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/>
-          </linearGradient>
-          <filter id="rglow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="4" result="b"/>
-            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-          </filter>
-        </defs>
-        <circle cx="110" cy="110" r="92" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="15"/>
-        <circle cx="110" cy="110" r="92" fill="none" stroke="url(#rg)" stroke-width="15"
-                stroke-linecap="round" stroke-dasharray="{circ}" stroke-dashoffset="{offset:.1f}"
-                transform="rotate(-90 110 110)" filter="url(#rglow)"
-                style="animation:sweep 1.1s cubic-bezier(.2,.8,.2,1) both"/>
-      </svg>
-      <div class="ring-center"><div class="ring-num">{pct:.0f}%</div><div class="ring-lab">Probabilitas</div></div>
-    </div>
-    <style>@keyframes sweep{{from{{stroke-dashoffset:{circ}}}to{{stroke-dashoffset:{offset:.1f}}}}}</style>
-    """
+# ── Preset Profile Definitions (High Quality Demo Presets) ─────────────────────
+PRESETS = {
+    "Pilih Profil Preset...": None,
+    "🚨 Kasus 1: Risiko Tinggi (Sales Executive, Overtime & Jarak Jauh)": {
+        "Age": 31, "BusinessTravel": "Travel_Frequently", "DailyRate": 600,
+        "Department": "Sales", "DistanceFromHome": 22, "Education": 3,
+        "EducationField": "Marketing", "EnvironmentSatisfaction": 1,
+        "Gender": "Male", "HourlyRate": 55, "JobInvolvement": 2,
+        "JobLevel": 2, "JobRole": "Sales Executive", "JobSatisfaction": 1,
+        "MaritalStatus": "Single", "MonthlyIncome": 3500, "MonthlyRate": 12000,
+        "NumCompaniesWorked": 4, "OverTime": "Yes", "PercentSalaryHike": 12,
+        "PerformanceRating": 3, "RelationshipSatisfaction": 2, "StockOptionLevel": 0,
+        "TotalWorkingYears": 6, "TrainingTimesLastYear": 1, "WorkLifeBalance": 1,
+        "YearsAtCompany": 2, "YearsInCurrentRole": 1, "YearsSinceLastPromotion": 1,
+        "YearsWithCurrManager": 1
+    },
+    "🛡️ Kasus 2: Risiko Rendah (Senior R&D Director, Stabil & Opsi Saham)": {
+        "Age": 42, "BusinessTravel": "Travel_Rarely", "DailyRate": 950,
+        "Department": "Research & Development", "DistanceFromHome": 3, "Education": 4,
+        "EducationField": "Life Sciences", "EnvironmentSatisfaction": 4,
+        "Gender": "Female", "HourlyRate": 75, "JobInvolvement": 3,
+        "JobLevel": 4, "JobRole": "Research Director", "JobSatisfaction": 4,
+        "MaritalStatus": "Married", "MonthlyIncome": 13500, "MonthlyRate": 18000,
+        "NumCompaniesWorked": 1, "OverTime": "No", "PercentSalaryHike": 17,
+        "PerformanceRating": 3, "RelationshipSatisfaction": 4, "StockOptionLevel": 2,
+        "TotalWorkingYears": 18, "TrainingTimesLastYear": 3, "WorkLifeBalance": 3,
+        "YearsAtCompany": 12, "YearsInCurrentRole": 7, "YearsSinceLastPromotion": 2,
+        "YearsWithCurrManager": 6
+    },
+    "⚖️ Kasus 3: Risiko Menengah (Lab Tech, Promosi Tertunda & Lembur)": {
+        "Age": 29, "BusinessTravel": "Travel_Rarely", "DailyRate": 750,
+        "Department": "Research & Development", "DistanceFromHome": 14, "Education": 2,
+        "EducationField": "Technical Degree", "EnvironmentSatisfaction": 2,
+        "Gender": "Male", "HourlyRate": 62, "JobInvolvement": 3,
+        "JobLevel": 1, "JobRole": "Laboratory Technician", "JobSatisfaction": 2,
+        "MaritalStatus": "Single", "MonthlyIncome": 4100, "MonthlyRate": 13500,
+        "NumCompaniesWorked": 2, "OverTime": "Yes", "PercentSalaryHike": 13,
+        "PerformanceRating": 3, "RelationshipSatisfaction": 3, "StockOptionLevel": 0,
+        "TotalWorkingYears": 5, "TrainingTimesLastYear": 2, "WorkLifeBalance": 2,
+        "YearsAtCompany": 4, "YearsInCurrentRole": 3, "YearsSinceLastPromotion": 3,
+        "YearsWithCurrManager": 2
+    }
+}
+
+PRESET_DESCRIPTIONS = {
+    "🚨 Kasus 1: Risiko Tinggi (Sales Executive, Overtime & Jarak Jauh)": 
+        "⚠️ <b>Profil Kasus 1:</b> Pria, 31 thn, Sales Executive. Sering lembur, dinas luar sering, jarak 22 km, kepuasan kerja rendah (1/4), gaji $3,500/bln. Diprediksi Flight Risk Tinggi.",
+    "🛡️ Kasus 2: Risiko Rendah (Senior R&D Director, Stabil & Opsi Saham)": 
+        "🛡️ <b>Profil Kasus 2:</b> Wanita, 42 thn, Research Director. Tidak lembur, jarak 3 km, masa kerja 12 thn, kepuasan maksimal (4/4), gaji $13,500/bln + opsi saham. Diprediksi Sangat Stabil.",
+    "⚖️ Kasus 3: Risiko Menengah (Lab Tech, Promosi Tertunda & Lembur)": 
+        "⚖️ <b>Profil Kasus 3:</b> Pria, 29 thn, Lab Technician. Lembur Yes, jarak 14 km, belum promosi 3 thn, gaji $4,100/bln. Kasus batas (borderline) mendekati threshold 0.28."
+}
 
 
-def plotly_dark(fig, height=320):
+def load_preset(preset_key):
+    if preset_key and PRESETS.get(preset_key):
+        for k, v in PRESETS[preset_key].items():
+            st.session_state[f"input_{k}"] = v
+
+
+# ── Helper Visualization Functions (Clean Plotly Charts) ──────────────────────
+def clean_plotly_theme(fig, height=340):
     fig.update_layout(
-        height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": "DM Sans", "color": "#8a97a8"}, margin=dict(t=46, b=12, l=10, r=10),
-        title_font={"family": "Sora", "size": 14, "color": "#eaf1f7"},
-        legend={"font": {"color": "#8a97a8"}},
+        height=height,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"family": "Inter", "color": "#94a3b8", "size": 12},
+        margin=dict(t=36, b=24, l=12, r=12),
+        title_font={"family": "Inter", "size": 13, "color": "#f8fafc"},
+        legend={"font": {"color": "#94a3b8"}},
     )
-    fig.update_xaxes(gridcolor="rgba(255,255,255,0.06)", zeroline=False)
-    fig.update_yaxes(gridcolor="rgba(255,255,255,0.06)", zeroline=False)
+    fig.update_xaxes(gridcolor="#1e293b", zeroline=False)
+    fig.update_yaxes(gridcolor="#1e293b", zeroline=False)
     return fig
 
 
-def why_chart(contribs):
+def render_shap_waterfall(contribs):
+    """Clean horizontal diverging bar chart representing SHAP local attributions."""
     c = contribs[::-1]
     labels = [x["label"] for x in c]
     vals = [x["value"] for x in c]
     inputs = [str(x["input"]) for x in c]
-    colors = ["#f43f5e" if v > 0 else "#2dd4bf" for v in vals]
+    bar_colors = ["#f43f5e" if v > 0 else "#10b981" for v in vals]
+
     fig = go.Figure(go.Bar(
-        y=labels, x=vals, orientation="h", marker=dict(color=colors),
-        text=inputs, textposition="outside", textfont=dict(color="#8a97a8", size=11),
-        hovertemplate="%{y}<br>kontribusi: %{x:+.3f}<extra></extra>",
+        y=labels,
+        x=vals,
+        orientation="h",
+        marker=dict(color=bar_colors, line=dict(width=0)),
+        text=[f"Input: {inp}" for inp in inputs],
+        textposition="outside",
+        textfont=dict(color="#64748b", size=10),
+        hovertemplate="<b>%{y}</b><br>Kontribusi SHAP: %{x:+.4f}<br>%{text}<extra></extra>",
         cliponaxis=False,
     ))
-    fig.add_vline(x=0, line_color="rgba(255,255,255,0.18)")
-    fig.update_layout(xaxis_title="← menahan (bertahan)        mendorong keluar →")
-    return plotly_dark(fig, height=380)
-
-
-def plotly_dark_3d(fig, height=460):
-    """Tema gelap untuk chart 3D — bisa diputar (drag), zoom (scroll)."""
+    fig.add_vline(x=0, line_color="#334155", line_width=1.5)
     fig.update_layout(
-        height=height, paper_bgcolor="rgba(0,0,0,0)",
-        font={"family": "DM Sans", "color": "#8a97a8"},
-        margin=dict(t=30, b=0, l=0, r=0),
-        scene=dict(
-            xaxis=dict(visible=False, showbackground=False),
-            yaxis=dict(visible=False, showbackground=False),
-            zaxis=dict(visible=False, showbackground=False),
-            bgcolor="rgba(0,0,0,0)",
-            camera=dict(eye=dict(x=1.5, y=1.5, z=1.1)),
-        ),
-        showlegend=False,
+        xaxis_title="← Menahan Retensi (Negatif)  |  Mendorong Resign (Positif) →",
+        xaxis=dict(title_font=dict(size=11, color="#64748b")),
     )
-    return fig
+    return clean_plotly_theme(fig, height=360)
 
 
-def render_3d_risk_orb(prob_pct, risk_level):
-    """Bola partikel 3D interaktif — kepadatan & warna berubah sesuai skor risiko.
-    Bisa di-drag untuk diputar dan di-scroll untuk zoom."""
-    grad = {"Low": ("#2dd4bf", "#0e7c6b"), "Medium": ("#fbbf24", "#b45309"),
-            "High": ("#fb7185", "#9f1239")}[risk_level]
-    n_pts = 900
-    rng = np.random.default_rng(42)
-
-    # Titik tersebar merata di permukaan bola (Fibonacci sphere)
-    idx = np.arange(0, n_pts)
-    phi = np.arccos(1 - 2 * (idx + 0.5) / n_pts)
-    theta = np.pi * (1 + 5 ** 0.5) * idx
-    r_base = 1.0 + rng.normal(0, 0.025, n_pts)
-    x = r_base * np.sin(phi) * np.cos(theta)
-    y = r_base * np.sin(phi) * np.sin(theta)
-    z = r_base * np.cos(phi)
-
-    # Inti dalam padat sesuai persentase risiko (makin tinggi risiko, makin "penuh")
-    fill = max(0.08, prob_pct / 100)
-    n_core = int(1400 * fill)
-    core_r = rng.uniform(0, 0.94, n_core) ** (1 / 3)
-    core_phi = np.arccos(1 - 2 * rng.random(n_core))
-    core_theta = 2 * np.pi * rng.random(n_core)
-    cx = core_r * np.sin(core_phi) * np.cos(core_theta)
-    cy = core_r * np.sin(core_phi) * np.sin(core_theta)
-    cz = core_r * np.cos(core_phi)
-
-    fig = go.Figure()
-    fig.add_trace(go.Scatter3d(
-        x=x, y=y, z=z, mode="markers",
-        marker=dict(size=2.2, color=grad[1], opacity=0.35),
-        hoverinfo="skip",
+def render_risk_gauge(prob):
+    """Clean bullet/gauge meter showing probability vs the 0.28 threshold."""
+    fig = go.Figure(go.Indicator(
+        mode="gauge+number",
+        value=prob * 100,
+        number={"suffix": "%", "font": {"family": "JetBrains Mono", "size": 36, "color": "#f8fafc"}},
+        title={"text": "Probabilitas Attrition", "font": {"family": "Inter", "size": 13, "color": "#94a3b8"}},
+        gauge={
+            "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#334155"},
+            "bar": {"color": "#f43f5e" if prob >= 0.28 else "#10b981", "thickness": 0.28},
+            "bgcolor": "#131b2e",
+            "borderwidth": 1,
+            "bordercolor": "#1e293b",
+            "steps": [
+                {"range": [0, 28], "color": "rgba(16, 185, 129, 0.15)"},
+                {"range": [28, 60], "color": "rgba(245, 158, 11, 0.15)"},
+                {"range": [60, 100], "color": "rgba(244, 63, 94, 0.15)"},
+            ],
+            "threshold": {
+                "line": {"color": "#38bdf8", "width": 3},
+                "thickness": 0.8,
+                "value": 28,  # Calibrated operational threshold
+            },
+        },
     ))
-    fig.add_trace(go.Scatter3d(
-        x=cx, y=cy, z=cz, mode="markers",
-        marker=dict(size=2.6, color=grad[0], opacity=0.85,
-                    line=dict(width=0)),
-        hoverinfo="skip",
-    ))
-    # Cincin orbit tipis untuk kesan "canggih"
-    ring_t = np.linspace(0, 2 * np.pi, 120)
-    for tilt in [0, math.pi / 3, -math.pi / 3]:
-        rx = 1.25 * np.cos(ring_t)
-        ry = 1.25 * np.sin(ring_t) * math.cos(tilt)
-        rz = 1.25 * np.sin(ring_t) * math.sin(tilt)
-        fig.add_trace(go.Scatter3d(
-            x=rx, y=ry, z=rz, mode="lines",
-            line=dict(color=grad[0], width=1.5),
-            opacity=0.25, hoverinfo="skip",
-        ))
-    fig.update_layout(scene_aspectmode="data")
-    return plotly_dark_3d(fig, height=420)
-
-
-def shap_3d_scatter(contribs):
-    """Sebaran 3D faktor SHAP: sumbu X = kontribusi, Y = urutan pengaruh,
-    Z = |kontribusi| (tinggi = paling berpengaruh). Bisa diputar & di-hover."""
-    if not contribs:
-        return None
-    c = contribs[:12]
-    labels = [x["label"] for x in c]
-    vals = [x["value"] for x in c]
-    inputs = [str(x["input"]) for x in c]
-    n = len(c)
-    xs = vals
-    ys = list(range(n))
-    zs = [abs(v) for v in vals]
-    colors = ["#f43f5e" if v > 0 else "#2dd4bf" for v in vals]
-    sizes = [10 + abs(v) * 40 for v in vals]
-
-    fig = go.Figure()
-    # Garis "tiang" dari dasar ke tiap titik biar kesan grafik 3D beneran
-    for i in range(n):
-        fig.add_trace(go.Scatter3d(
-            x=[xs[i], xs[i]], y=[ys[i], ys[i]], z=[0, zs[i]],
-            mode="lines", line=dict(color=colors[i], width=3),
-            opacity=0.35, hoverinfo="skip",
-        ))
-    fig.add_trace(go.Scatter3d(
-        x=xs, y=ys, z=zs, mode="markers+text",
-        marker=dict(size=sizes, color=colors, opacity=0.9,
-                    line=dict(color="rgba(255,255,255,0.25)", width=1)),
-        text=labels, textposition="top center",
-        textfont=dict(size=10, color="#cbd5e1"),
-        customdata=inputs,
-        hovertemplate="%{text}<br>nilai input: %{customdata}<br>kontribusi: %{x:+.3f}<extra></extra>",
-    ))
-    fig.update_layout(scene=dict(
-        xaxis_title="kontribusi", yaxis_title="", zaxis_title="magnitude",
-    ))
-    fig.update_layout(scene_camera=dict(eye=dict(x=1.6, y=-1.6, z=0.9)))
-    fig = plotly_dark_3d(fig, height=460)
-    fig.update_layout(scene=dict(
-        xaxis=dict(visible=True, showbackground=False, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-        yaxis=dict(visible=False),
-        zaxis=dict(visible=True, showbackground=False, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-        bgcolor="rgba(0,0,0,0)",
-    ))
+    fig.update_layout(height=180, margin=dict(t=30, b=10, l=25, r=25), paper_bgcolor="rgba(0,0,0,0)")
     return fig
 
 
 def employee_summary(payload, res):
-    """Ringkasan profil karyawan + narasi faktor risiko dari SHAP."""
+    """Ringkasan eksekutif profil karyawan & temuan SHAP."""
     gender_id = "Pria" if payload["Gender"] == "Male" else "Wanita"
-    ot = "bekerja lembur" if payload["OverTime"] == "Yes" else "tidak lembur"
+    ot = "sering lembur (OverTime)" if payload["OverTime"] == "Yes" else "tidak bekerja lembur"
     travel_map = {
-        "Non-Travel": "tidak pernah bepergian dinas",
-        "Travel_Rarely": "jarang bepergian dinas",
-        "Travel_Frequently": "sering bepergian dinas",
+        "Non-Travel": "tidak bepergian dinas",
+        "Travel_Rarely": "jarang dinas luar",
+        "Travel_Frequently": "sering dinas luar kota",
     }
     travel = travel_map.get(payload["BusinessTravel"], "")
-    edu_map = {1: "Di bawah D3", 2: "D3", 3: "S1", 4: "S2", 5: "S3"}
-    edu = edu_map.get(payload["Education"], str(payload["Education"]))
-
+    
     profil = (
-        f"{gender_id}, {payload['Age']} tahun, status {payload['MaritalStatus']} — "
-        f"berperan sebagai <b>{payload['JobRole']}</b> di departemen <b>{payload['Department']}</b>. "
-        f"Pendidikan {edu}, bidang {payload['EducationField']}. "
-        f"Gaji <b>${payload['MonthlyIncome']:,}/bulan</b>, sudah <b>{payload['YearsAtCompany']} tahun</b> "
-        f"di perusahaan (posisi saat ini {payload['YearsInCurrentRole']} thn), "
-        f"saat ini <b>{ot}</b> dan {travel}."
+        f"{gender_id}, usia {payload['Age']} tahun ({payload['MaritalStatus']}), "
+        f"bekerja sebagai <b>{payload['JobRole']}</b> pada Departemen <b>{payload['Department']}</b>. "
+        f"Kompensasi bulanan <b>${payload['MonthlyIncome']:,}</b> dengan masa kerja <b>{payload['YearsAtCompany']} tahun</b> "
+        f"(Level Jabatan {payload['JobLevel']}). Tercatat {ot} dan {travel}."
     )
+    
     contribs = res.get("contributions", [])
     drivers = [c for c in contribs if c["direction"] == "naik"][:3]
     anchors = [c for c in contribs if c["direction"] == "turun"][:3]
+    
+    driver_text = ", ".join([f"<b>{c['label']}</b>" for c in drivers]) if drivers else "tidak ada faktor risiko dominan"
+    anchor_text = ", ".join([f"<b>{c['label']}</b>" for c in anchors]) if anchors else "tidak ada faktor penahan dominan"
+    
+    risk_id = {"Low": "Rendah", "Medium": "Sedang", "High": "Tinggi"}[res["risk_level"]]
     prob_pct = res["probability"] * 100
-    risk_id = {"Low": "RENDAH", "Medium": "SEDANG", "High": "TINGGI"}[res["risk_level"]]
-    driver_parts = [f"{c['label']} ({c['input']})" for c in drivers]
-    anchor_parts = [f"{c['label']} ({c['input']})" for c in anchors]
-    driver_text = ", ".join(driver_parts) if driver_parts else "tidak ada faktor dominan"
-    anchor_text = ", ".join(anchor_parts) if anchor_parts else "tidak ada faktor penahan dominan"
+    
     analisis = (
-        f"Model mendeteksi risiko <b>{risk_id}</b> dengan probabilitas <b>{prob_pct:.0f}%</b>. "
-        f"Faktor yang <span style='color:#fb7185;font-weight:600'>mendorong risiko keluar</span>: {driver_text}. "
-        f"Faktor yang <span style='color:#5eead4;font-weight:600'>menahan karyawan ini</span>: {anchor_text}."
+        f"Sistem mengklasifikasikan karyawan ini dalam kategori <b>Risiko {risk_id}</b> ({prob_pct:.1f}%). "
+        f"Pendorong utama risiko keluar adalah {driver_text}. "
+        f"Sementara penahan retensi yang paling kuat adalah {anchor_text}."
     )
     return profil, analisis
 
 
-def header(eyebrow, title, sub):
-    st.markdown(f"""
-    <div class="topbar">
-      <div><div class="eyebrow">{eyebrow}</div><div class="h-title">{title}</div><div class="h-sub">{sub}</div></div>
-      <div class="env-pill"><span class="dot"></span> Production · Live</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
+# ── Sidebar Navigation & System Monitor ───────────────────────────────────────
 with st.sidebar:
     st.markdown("""
-    <div class="brand">
-      <svg width="42" height="42" viewBox="0 0 40 40" fill="none">
-        <rect width="40" height="40" rx="11" fill="url(#g)"/>
-        <path d="M11 25 L17 18 L22 23 L29 13" stroke="#042620" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="29" cy="13" r="2.6" fill="#042620"/>
-        <defs><linearGradient id="g" x1="0" y1="0" x2="40" y2="40"><stop stop-color="#2dd4bf"/><stop offset="1" stop-color="#10b981"/></linearGradient></defs>
-      </svg>
-      <div><div class="brand-name">Sentinel</div><div class="brand-sub">Attrition Intel</div></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:1.5rem;padding-bottom:1rem;border-bottom:1px solid #1e293b">
+      <div style="background:#0284c7;color:#fff;font-weight:700;padding:7px 11px;border-radius:8px;font-size:15px;box-shadow:0 2px 8px rgba(2,132,199,0.3)">ST</div>
+      <div>
+        <div style="font-weight:700;font-size:16px;color:#f8fafc;letter-spacing:-0.01em">SENTINEL</div>
+        <div style="font-size:10.5px;color:#64748b;letter-spacing:0.06em;font-weight:600">RETENTION ANALYTICS v3.2</div>
+      </div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown('<div class="nav-wrapper">', unsafe_allow_html=True)
-    page = st.radio("nav", ["Prediksi Risiko", "Analitik", "Tentang"], label_visibility="collapsed")
+    page = st.radio("Menu Navigasi", ["Prediksi Risiko", "Analitik Global", "Tentang & Metodologi"], label_visibility="collapsed")
 
-    online = model_loaded = False
+    # API Status Check
+    api_online, model_loaded = False, False
     try:
-        h = requests.get(f"{API_URL}/health", timeout=3).json()
-        online = True
-        model_loaded = bool(h.get("model_loaded"))
+        resp = requests.get(f"{API_URL}/health", timeout=2).json()
+        api_online = True
+        model_loaded = bool(resp.get("model_loaded"))
     except Exception:
         pass
-    sc = "var(--accent)" if (online and model_loaded) else "var(--high)"
-    stt = "Operational" if (online and model_loaded) else ("API down" if not online else "No model")
+
+    status_color = "#10b981" if (api_online and model_loaded) else "#f43f5e"
+    status_text = "Operational" if (api_online and model_loaded) else ("Offline" if not api_online else "Model Unloaded")
+
     st.markdown(f"""
-    <div class="side-card">
-      <div class="side-label">System Status</div>
-      <div class="side-row"><span><span class="dot" style="background:{sc};box-shadow:0 0 0 4px rgba(45,212,191,.12)"></span>Inference API</span>
-        <span style="color:{sc};font-weight:600">{stt}</span></div>
-      <div class="side-row"><span>Model</span><span style="font-family:'JetBrains Mono'">Random Forest</span></div>
-      <div class="side-row"><span>Explainer</span><span style="font-family:'JetBrains Mono';color:#5eead4">SHAP</span></div>
-    </div>
-    <div class="side-card">
-      <div class="side-label">Dataset</div>
-      <div class="side-row"><span>IBM HR Analytics</span></div>
-      <div class="side-row"><span>1.470 records · 44 features</span></div>
+    <div class="card" style="margin-top:1.5rem;padding:1.1rem">
+      <div class="card-header">System Health & Spec</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:9px">
+        <span style="color:#94a3b8">Inference API</span>
+        <span style="color:{status_color};font-weight:600">● {status_text}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:9px">
+        <span style="color:#94a3b8">Active Model</span>
+        <span style="font-family:'JetBrains Mono';color:#f8fafc">Random Forest</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:9px">
+        <span style="color:#94a3b8">Decision Threshold</span>
+        <span style="font-family:'JetBrains Mono';color:#38bdf8">0.28 (Calibrated)</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
+        <span style="color:#94a3b8">Explainability</span>
+        <span style="font-family:'JetBrains Mono';color:#10b981">SHAP Trees</span>
+      </div>
     </div>
     """, unsafe_allow_html=True)
 
 
-# ══ PAGE: PREDIKSI ════════════════════════════════════════════════════════════
-if "Prediksi" in page:
-    header("Risk Engine", "Prediksi Risiko Karyawan",
-           "Skor attrition real-time + penjelasan faktor pendorong (SHAP)")
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 1: PREDIKSI RISIKO INDIVIDU
+# ══════════════════════════════════════════════════════════════════════════════
+if page == "Prediksi Risiko":
+    # Executive Top Hero Banner
+    st.markdown("""
+    <div class="hero-banner">
+      <div class="hero-left">
+        <div class="hero-tag">
+          <span class="live-dot"></span> PROACTIVE TALENT RISK PLATFORM · ENTERPRISE DS
+        </div>
+        <h1 class="hero-title">Sentinel · HR Attrition & Retention Intelligence</h1>
+        <p class="hero-desc">
+          Sistem inferensi real-time berbasis <b>Random Forest & SMOTE</b> dengan penjelasan <b>SHAP TreeExplainer</b>, 
+          dikalibrasi pada threshold <b>0.28</b> untuk memaksimalkan deteksi dini retensi talent (Recall 70.2%).
+        </p>
+      </div>
+      <div class="hero-metrics">
+        <div class="hero-metric-item">
+          <span class="m-label">TEST ROC-AUC</span>
+          <span class="m-val text-brand">0.782</span>
+          <span class="m-sub">Holdout Set</span>
+        </div>
+        <div class="hero-metric-item">
+          <span class="m-label">5-FOLD CV AUC</span>
+          <span class="m-val text-accent">0.822</span>
+          <span class="m-sub">± 0.030 Std</span>
+        </div>
+        <div class="hero-metric-item">
+          <span class="m-label">TUNED RECALL</span>
+          <span class="m-val text-emerald">70.2%</span>
+          <span class="m-sub">Threshold 0.28</span>
+        </div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
 
-    with st.form("predict_form"):
-        c1, c2, c3 = st.columns(3, gap="large")
-        with c1:
-            st.markdown('<div class="section-h">Profil</div>', unsafe_allow_html=True)
-            Age = st.slider("Usia", 18, 65, 35)
-            Gender = st.selectbox("Jenis Kelamin", ["Male", "Female"])
-            MaritalStatus = st.selectbox("Status Pernikahan", ["Single", "Married", "Divorced"])
-            Education = st.selectbox("Pendidikan", [1, 2, 3, 4, 5], index=2,
-                                     format_func=lambda x: {1: "Di bawah D3", 2: "D3", 3: "S1", 4: "S2", 5: "S3"}[x])
-            EducationField = st.selectbox("Bidang Studi",
-                                          ["Life Sciences", "Medical", "Marketing", "Technical Degree", "Human Resources", "Other"])
-            DistanceFromHome = st.slider("Jarak dari Rumah (km)", 1, 30, 5)
-        with c2:
-            st.markdown('<div class="section-h">Pekerjaan</div>', unsafe_allow_html=True)
-            Department = st.selectbox("Departemen", ["Sales", "Research & Development", "Human Resources"])
-            JobRole = st.selectbox("Posisi",
-                                   ["Sales Executive", "Research Scientist", "Laboratory Technician",
-                                    "Manufacturing Director", "Healthcare Representative", "Manager",
-                                    "Sales Representative", "Research Director", "Human Resources"])
-            JobLevel = st.selectbox("Level Jabatan", [1, 2, 3, 4, 5], index=1)
-            BusinessTravel = st.selectbox("Perjalanan Dinas", ["Non-Travel", "Travel_Rarely", "Travel_Frequently"], index=1)
-            OverTime = st.selectbox("Lembur", ["No", "Yes"])
-            NumCompaniesWorked = st.slider("Jumlah Perusahaan Sebelumnya", 0, 10, 2)
-            TotalWorkingYears = st.slider("Total Tahun Pengalaman", 0, 40, 10)
-        with c3:
-            st.markdown('<div class="section-h">Kompensasi & Tenure</div>', unsafe_allow_html=True)
-            MonthlyIncome = st.number_input("Gaji Bulanan ($)", 1000, 20000, 5000, step=100)
-            DailyRate = st.number_input("Daily Rate", 100, 2000, 800)
-            HourlyRate = st.number_input("Hourly Rate", 30, 100, 65)
-            MonthlyRate = st.number_input("Monthly Rate", 2000, 27000, 14000)
-            PercentSalaryHike = st.slider("Kenaikan Gaji Terakhir (%)", 10, 25, 15)
-            StockOptionLevel = st.selectbox("Level Opsi Saham", [0, 1, 2, 3])
-            YearsAtCompany = st.slider("Lama di Perusahaan (thn)", 0, 40, 5)
-            YearsInCurrentRole = st.slider("Lama di Posisi Ini (thn)", 0, 20, 3)
-            YearsSinceLastPromotion = st.slider("Tahun Sejak Promosi", 0, 15, 1)
-            YearsWithCurrManager = st.slider("Lama dengan Manajer Ini (thn)", 0, 20, 3)
+    # Interactive Scenario Preset Bar
+    st.markdown("""
+    <div class="preset-box">
+      <div class="preset-header">
+        <div class="preset-title">⚡ Interactive Scenario Simulator (Pilih profil simulasi untuk demo instan)</div>
+      </div>
+    """, unsafe_allow_html=True)
 
-        st.markdown('<div class="section-h">Kepuasan & Kinerja · 1 rendah → 4 tinggi</div>', unsafe_allow_html=True)
-        s1, s2, s3, s4, s5, s6 = st.columns(6)
-        with s1: JobSatisfaction = st.selectbox("Kepuasan Kerja", [1, 2, 3, 4], index=2)
-        with s2: EnvironmentSatisfaction = st.selectbox("Lingkungan", [1, 2, 3, 4], index=2)
-        with s3: RelationshipSatisfaction = st.selectbox("Hubungan", [1, 2, 3, 4], index=2)
-        with s4: JobInvolvement = st.selectbox("Keterlibatan", [1, 2, 3, 4], index=2)
-        with s5: WorkLifeBalance = st.selectbox("Work-Life", [1, 2, 3, 4], index=2)
-        with s6: PerformanceRating = st.selectbox("Performa", [1, 2, 3, 4], index=2)
-        TrainingTimesLastYear = st.slider("Sesi Pelatihan Tahun Lalu", 0, 6, 2)
+    selected_preset = st.selectbox(
+        "Pilih skenario karyawan siap uji:",
+        list(PRESETS.keys()),
+        index=0,
+        label_visibility="collapsed",
+        help="Pilih contoh profil siap pakai agar tidak perlu mengisi form secara manual saat interview/demonstrasi."
+    )
+    if selected_preset != "Pilih Profil Preset...":
+        load_preset(selected_preset)
+        desc_html = PRESET_DESCRIPTIONS.get(selected_preset, "")
+        if desc_html:
+            st.markdown(f"<div class='preset-summary-pill'>{desc_html}</div>", unsafe_allow_html=True)
 
-        submitted = st.form_submit_button("Analisis Risiko  →", use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Form with 4 Organized Tabs
+    with st.form("prediction_form"):
+        tab1, tab2, tab3, tab4 = st.tabs([
+            "📋 1. Profil & Demografi",
+            "💼 2. Posisi & Departemen",
+            "💳 3. Kompensasi & Masa Kerja",
+            "🌟 4. Kepuasan & Work-Life"
+        ])
+
+        with tab1:
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                Age = st.slider("Usia (Tahun)", 18, 65, st.session_state.get("input_Age", 32))
+                Gender = st.selectbox("Jenis Kelamin", ["Male", "Female"],
+                                      index=0 if st.session_state.get("input_Gender", "Male") == "Male" else 1)
+            with col2:
+                MaritalStatus = st.selectbox("Status Pernikahan", ["Single", "Married", "Divorced"],
+                                             index=["Single", "Married", "Divorced"].index(st.session_state.get("input_MaritalStatus", "Single")))
+                DistanceFromHome = st.slider("Jarak Rumah ke Kantor (km)", 1, 30, st.session_state.get("input_DistanceFromHome", 8))
+            with col3:
+                Education = st.selectbox("Tingkat Pendidikan", [1, 2, 3, 4, 5],
+                                         index=st.session_state.get("input_Education", 3) - 1,
+                                         format_func=lambda x: {1: "Di bawah Diploma", 2: "Diploma (D3)", 3: "Sarjana (S1)", 4: "Magister (S2)", 5: "Doktor (S3)"}[x])
+                EducationField = st.selectbox("Latar Belakang Studi",
+                                              ["Life Sciences", "Medical", "Marketing", "Technical Degree", "Human Resources", "Other"],
+                                              index=["Life Sciences", "Medical", "Marketing", "Technical Degree", "Human Resources", "Other"].index(st.session_state.get("input_EducationField", "Life Sciences")))
+
+        with tab2:
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                Department = st.selectbox("Departemen", ["Sales", "Research & Development", "Human Resources"],
+                                          index=["Sales", "Research & Development", "Human Resources"].index(st.session_state.get("input_Department", "Sales")))
+                JobRole = st.selectbox("Peran / Posisi",
+                                       ["Sales Executive", "Research Scientist", "Laboratory Technician",
+                                        "Manufacturing Director", "Healthcare Representative", "Manager",
+                                        "Sales Representative", "Research Director", "Human Resources"],
+                                       index=["Sales Executive", "Research Scientist", "Laboratory Technician",
+                                              "Manufacturing Director", "Healthcare Representative", "Manager",
+                                              "Sales Representative", "Research Director", "Human Resources"].index(st.session_state.get("input_JobRole", "Sales Executive")))
+            with col2:
+                JobLevel = st.selectbox("Level Jabatan", [1, 2, 3, 4, 5], index=st.session_state.get("input_JobLevel", 2) - 1)
+                BusinessTravel = st.selectbox("Frekuensi Dinas Luar", ["Non-Travel", "Travel_Rarely", "Travel_Frequently"],
+                                              index=["Non-Travel", "Travel_Rarely", "Travel_Frequently"].index(st.session_state.get("input_BusinessTravel", "Travel_Rarely")))
+            with col3:
+                OverTime = st.selectbox("Bekerja Lembur (OverTime)?", ["No", "Yes"],
+                                        index=1 if st.session_state.get("input_OverTime", "No") == "Yes" else 0)
+                NumCompaniesWorked = st.slider("Jumlah Perusahaan Sebelumnya", 0, 10, st.session_state.get("input_NumCompaniesWorked", 2))
+                TotalWorkingYears = st.slider("Total Pengalaman Kerja (Tahun)", 0, 40, st.session_state.get("input_TotalWorkingYears", 8))
+
+        with tab3:
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                MonthlyIncome = st.number_input("Gaji Bulanan ($ / Month)", 1000, 25000, st.session_state.get("input_MonthlyIncome", 4500), step=250)
+                StockOptionLevel = st.selectbox("Kepemilikan Opsi Saham (Level)", [0, 1, 2, 3],
+                                                index=st.session_state.get("input_StockOptionLevel", 0))
+                PercentSalaryHike = st.slider("Persentase Kenaikan Gaji Terakhir (%)", 10, 25, st.session_state.get("input_PercentSalaryHike", 14))
+            with col2:
+                DailyRate = st.number_input("Daily Rate", 100, 2000, st.session_state.get("input_DailyRate", 800), step=50)
+                HourlyRate = st.number_input("Hourly Rate", 30, 100, st.session_state.get("input_HourlyRate", 65), step=5)
+                MonthlyRate = st.number_input("Monthly Rate", 2000, 27000, st.session_state.get("input_MonthlyRate", 14000), step=500)
+            with col3:
+                YearsAtCompany = st.slider("Masa Kerja di Perusahaan (Tahun)", 0, 40, st.session_state.get("input_YearsAtCompany", 4))
+                YearsInCurrentRole = st.slider("Masa Kerja pada Posisi Ini (Tahun)", 0, 20, st.session_state.get("input_YearsInCurrentRole", 2))
+                YearsSinceLastPromotion = st.slider("Tahun Sejak Promosi Terakhir", 0, 15, st.session_state.get("input_YearsSinceLastPromotion", 1))
+                YearsWithCurrManager = st.slider("Lama Bekerja dengan Manajer Ini (Tahun)", 0, 20, st.session_state.get("input_YearsWithCurrManager", 2))
+
+        with tab4:
+            st.caption("Skala Penilaian Kuesioner: 1 (Sangat Rendah) hingga 4 (Sangat Tinggi)")
+            s1, s2, s3 = st.columns(3)
+            with s1:
+                JobSatisfaction = st.selectbox("Kepuasan Kerja (Job Satisfaction)", [1, 2, 3, 4], index=st.session_state.get("input_JobSatisfaction", 3) - 1)
+                EnvironmentSatisfaction = st.selectbox("Kepuasan Lingkungan Kerja", [1, 2, 3, 4], index=st.session_state.get("input_EnvironmentSatisfaction", 3) - 1)
+            with s2:
+                WorkLifeBalance = st.selectbox("Work-Life Balance", [1, 2, 3, 4], index=st.session_state.get("input_WorkLifeBalance", 3) - 1)
+                RelationshipSatisfaction = st.selectbox("Kepuasan Hubungan Rekan Kerja", [1, 2, 3, 4], index=st.session_state.get("input_RelationshipSatisfaction", 3) - 1)
+            with s3:
+                JobInvolvement = st.selectbox("Keterlibatan Kerja (Involvement)", [1, 2, 3, 4], index=st.session_state.get("input_JobInvolvement", 3) - 1)
+                PerformanceRating = st.selectbox("Rating Kinerja Terakhir", [3, 4], index=0 if st.session_state.get("input_PerformanceRating", 3) == 3 else 1)
+            TrainingTimesLastYear = st.slider("Frekuensi Pelatihan Tahun Lalu", 0, 6, st.session_state.get("input_TrainingTimesLastYear", 2))
+
+        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
+        submitted = st.form_submit_button("⚡ Jalankan Analisis Risiko Retensi →", use_container_width=True)
 
     if submitted:
         payload = {
@@ -521,399 +819,330 @@ if "Prediksi" in page:
             "YearsInCurrentRole": YearsInCurrentRole, "YearsSinceLastPromotion": YearsSinceLastPromotion,
             "YearsWithCurrManager": YearsWithCurrManager,
         }
-        try:
-            with st.spinner("Menjalankan inferensi & analisis SHAP..."):
-                r = requests.post(f"{API_URL}/explain", json=payload, timeout=30)
-            r.raise_for_status()
-            res = r.json()
-            prob_pct = res["probability"] * 100
-            risk = res["risk_level"]
-            rc = {"Low": "low", "Medium": "medium", "High": "high"}[risk]
-            rlabel = {"Low": "Risiko Rendah", "Medium": "Risiko Sedang", "High": "Risiko Tinggi"}[risk]
 
-            pred = "Berisiko Keluar" if res["prediction"] == "Will Leave" else "Cenderung Bertahan"
-            grad = {"Low": ("#2dd4bf", "#10b981"), "Medium": ("#fbbf24", "#f59e0b"), "High": ("#fb7185", "#f43f5e")}[risk]
+        try:
+            with st.spinner("Menghubungkan ke inference engine & menghitung atribusi SHAP..."):
+                resp = requests.post(f"{API_URL}/explain", json=payload, timeout=20)
+            resp.raise_for_status()
+            res = resp.json()
+
+            prob = res["probability"]
+            risk = res["risk_level"]
+            pred = "Berisiko Keluar (Flight Risk)" if res["prediction"] == "Will Leave" else "Diprediksi Bertahan (Stable)"
+
+            cls_map = {"Low": "safe", "Medium": "warning", "High": "danger"}
+            badge_map = {"Low": "● Risiko Rendah", "Medium": "● Risiko Sedang", "High": "● Risiko Tinggi"}
 
             st.markdown(f"""
-            <div class="verdict {rc}">
-              <div><div class="verdict-lab">Prediksi Model</div><div class="verdict-pred">{pred}</div></div>
-              <div class="badge {rc}">● {rlabel}</div>
+            <div class="verdict-box {cls_map[risk]}">
+              <div>
+                <div class="verdict-label">Hasil Klasifikasi Retensi</div>
+                <div class="verdict-main">{pred}</div>
+              </div>
+              <div class="verdict-pill {cls_map[risk]}">{badge_map[risk]}</div>
             </div>
             """, unsafe_allow_html=True)
 
+            col_left, col_right = st.columns([1, 1.4], gap="large")
+            with col_left:
+                st.plotly_chart(render_risk_gauge(prob), use_container_width=True)
+                st.caption("ℹ️ **Ambang Batas Operasional (0.28):** Dituning secara spesifik untuk memprioritaskan deteksi dini (Recall 70.2%) terhadap potensi karyawan resign.")
+
+                st.markdown("<div class='card-header' style='margin-top:1.25rem'>Rekomendasi Tindakan HR</div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='recommendation-box'>{res['recommendation']}</div>", unsafe_allow_html=True)
+
+            with col_right:
+                st.markdown("<div class='card-header'>Faktor Utama Pendorong Prediksi (SHAP Analysis)</div>", unsafe_allow_html=True)
+                st.plotly_chart(render_shap_waterfall(res["contributions"]), use_container_width=True)
+                st.caption("Bar merah = mendorong risiko resign. Bar hijau = menahan karyawan bertahan.")
+
+            # Summary Profile
             profil_txt, analisis_txt = employee_summary(payload, res)
             st.markdown(f"""
-            <div class="panel" style="margin-top:0">
-              <div class="section-h">Profil Karyawan</div>
-              <p style="font-size:14px;color:#cbd5e1;line-height:1.75;margin:0 0 12px">{profil_txt}</p>
-              <div class="rec-box" style="border-left-color:#6366f1">{analisis_txt}</div>
+            <div class="card" style="margin-top:1rem">
+              <div class="card-header">Ringkasan Profil & Narasi Analisis</div>
+              <p style="font-size:0.9rem;color:#cbd5e1;line-height:1.6;margin-bottom:0.75rem">{profil_txt}</p>
+              <p style="font-size:0.88rem;color:#94a3b8;line-height:1.6;margin:0">{analisis_txt}</p>
             </div>
             """, unsafe_allow_html=True)
 
-            col_left, col_right = st.columns([1, 1.45], gap="large")
-            with col_left:
-                view_mode = st.radio(
-                    "view", ["Ring 2D", "Orb 3D"], horizontal=True,
-                    label_visibility="collapsed", key="risk_view_mode",
-                )
-                if view_mode == "Orb 3D":
-                    st.plotly_chart(render_3d_risk_orb(prob_pct, risk), use_container_width=True,
-                                     config={"displayModeBar": False})
-                    st.markdown(f"""
-                    <div style="text-align:center;margin-top:-14px">
-                      <div class="ring-num" style="font-size:34px">{prob_pct:.0f}%</div>
-                      <div class="ring-lab">Probabilitas · drag untuk putar</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-                else:
-                    st.markdown(render_ring(prob_pct, grad[0], grad[1]), unsafe_allow_html=True)
-                st.markdown(f"""
-                <div style="padding-top:4px">
-                  <div class="section-h">Rekomendasi Tindakan</div>
-                  <div class="rec-box">{res['recommendation']}</div>
-                </div>
-                """, unsafe_allow_html=True)
-            with col_right:
-                st.markdown('<div class="section-h">Kenapa? · Faktor Pendorong Prediksi</div>', unsafe_allow_html=True)
-                st.markdown("""
-                <div class="legend">
-                  <span><span class="lg-dot" style="background:#f43f5e"></span><b>Merah</b> = mendorong keluar</span>
-                  <span><span class="lg-dot" style="background:#2dd4bf"></span><b>Teal</b> = menahan (bertahan)</span>
-                  <span style="color:var(--faint)">angka = nilai input</span>
-                </div>
-                """, unsafe_allow_html=True)
-                tab_2d, tab_3d = st.tabs(["Grafik Batang", "Grafik 3D Interaktif"])
-                with tab_2d:
-                    st.plotly_chart(why_chart(res["contributions"]), use_container_width=True)
-                with tab_3d:
-                    fig3d = shap_3d_scatter(res["contributions"])
-                    if fig3d is not None:
-                        st.plotly_chart(fig3d, use_container_width=True, config={"displayModeBar": False})
-                        st.caption("Drag = putar sudut pandang · Scroll = zoom · Hover titik = detail faktor")
-                if res["contributions"]:
-                    top = res["contributions"][0]
-                    arah = "menaikkan" if top["direction"] == "naik" else "menurunkan"
-                    st.caption(
-                        f"Faktor paling berpengaruh: **{top['label']}** "
-                        f"(nilai {top['input']}) {arah} risiko paling besar."
-                    )
+            # PDF Generation
+            buffer = io.BytesIO()
+            p = canvas.Canvas(buffer, pagesize=letter)
+            width, height = letter
 
-                # PDF Generate (Premium ReportLab Style)
-                buffer = io.BytesIO()
-                p = canvas.Canvas(buffer, pagesize=letter)
-                width, height = letter
-                
-                # Header background
-                p.setFillColorRGB(0.04, 0.06, 0.09) # Dark background
-                p.rect(0, height - 100, width, 100, stroke=0, fill=1)
-                
-                # Header text
-                p.setFillColorRGB(0.17, 0.83, 0.75) # Teal accent
-                p.setFont("Helvetica-Bold", 24)
-                p.drawString(50, height - 50, "SENTINEL")
-                p.setFillColorRGB(0.6, 0.6, 0.6)
-                p.setFont("Helvetica", 12)
-                p.drawString(50, height - 70, "HR Attrition Intelligence Report")
-                
-                # Verdict section
-                p.setFillColorRGB(0.1, 0.1, 0.1)
-                p.setFont("Helvetica-Bold", 16)
-                p.drawString(50, height - 150, "Prediction Summary")
-                
-                p.setFont("Helvetica-Bold", 14)
-                if risk == "High":
-                    p.setFillColorRGB(0.95, 0.25, 0.37) # Red
-                elif risk == "Medium":
-                    p.setFillColorRGB(0.96, 0.62, 0.04) # Orange
-                else:
-                    p.setFillColorRGB(0.06, 0.72, 0.5) # Green
-                
-                p.drawString(50, height - 180, f"Status: {pred} ({prob_pct:.1f}%) - {risk} Risk")
-                
-                # Profile summary
-                p.setFillColorRGB(0.1, 0.1, 0.1)
-                p.setFont("Helvetica-Bold", 14)
-                p.drawString(50, height - 230, "Employee Profile")
-                p.setFont("Helvetica", 11)
-                p.setFillColorRGB(0.3, 0.3, 0.3)
-                import textwrap as tw_pdf
-                lines = tw_pdf.wrap(profil_txt, width=90)
-                y = height - 250
-                for l in lines:
-                    p.drawString(50, y, l)
-                    y -= 15
-                
-                # SHAP Analysis
-                y -= 20
-                p.setFillColorRGB(0.1, 0.1, 0.1)
-                p.setFont("Helvetica-Bold", 14)
-                p.drawString(50, y, "Key Driving Factors (SHAP)")
-                y -= 25
-                
-                # Table headers
-                p.setFont("Helvetica-Bold", 10)
-                p.setFillColorRGB(0.2, 0.2, 0.2)
-                p.drawString(50, y, "Impact")
-                p.drawString(180, y, "Factor")
-                p.drawString(450, y, "Value")
-                y -= 10
-                p.setStrokeColorRGB(0.8, 0.8, 0.8)
-                p.line(50, y, width - 50, y)
-                y -= 15
-                
-                p.setFont("Helvetica", 10)
-                for d in res['contributions'][:6]: # Top 6 factors
-                    if d['direction'] == 'naik':
-                        p.setFillColorRGB(0.95, 0.25, 0.37)
-                        impact = "Increases Risk (+)"
-                    else:
-                        p.setFillColorRGB(0.06, 0.72, 0.5)
-                        impact = "Decreases Risk (-)"
-                    
-                    p.drawString(50, y, impact)
-                    p.setFillColorRGB(0.3, 0.3, 0.3)
-                    p.drawString(180, y, str(d['label'])[:40])
-                    p.drawString(450, y, str(d['value']))
-                    y -= 20
-                
-                # Recommendation
-                y -= 20
-                p.setFillColorRGB(0.1, 0.1, 0.1)
-                p.setFont("Helvetica-Bold", 14)
-                p.drawString(50, y, "Actionable Recommendation")
-                
-                p.setFont("Helvetica", 11)
-                p.setFillColorRGB(0.3, 0.3, 0.3)
-                r_lines = tw_pdf.wrap(res['recommendation'], width=90)
-                y -= 25
-                for l in r_lines:
-                    p.drawString(50, y, l)
-                    y -= 15
-                    
-                # Footer
-                p.setFont("Helvetica", 9)
-                p.setFillColorRGB(0.7, 0.7, 0.7)
-                p.drawString(50, 50, "Generated by Sentinel AI - Confidential & Proprietary")
+            p.setFillColorRGB(0.05, 0.08, 0.14)
+            p.rect(0, height - 90, width, 90, stroke=0, fill=1)
 
-                p.showPage()
-                p.save()
-                
-                st.download_button(
-                    label="Download PDF Report",
-                    data=buffer.getvalue(),
-                    file_name="sentinel_risk_report.pdf",
-                    mime="application/pdf"
-                )
+            p.setFillColorRGB(1, 1, 1)
+            p.setFont("Helvetica-Bold", 20)
+            p.drawString(50, height - 48, "SENTINEL · HR RETENTION AUDIT REPORT")
+            p.setFont("Helvetica", 10)
+            p.setFillColorRGB(0.6, 0.7, 0.8)
+            p.drawString(50, height - 68, "Confidential Employee Flight-Risk Assessment")
+
+            # Prediction Summary
+            p.setFillColorRGB(0.1, 0.1, 0.1)
+            p.setFont("Helvetica-Bold", 13)
+            p.drawString(50, height - 130, "1. Executive Summary")
+
+            p.setFont("Helvetica", 11)
+            p.drawString(50, height - 152, f"Status Prediksi: {pred}")
+            p.drawString(50, height - 170, f"Skor Probabilitas: {prob * 100:.1f}% | Kategori: Risiko {risk}")
+
+            # Profile Details
+            p.setFont("Helvetica-Bold", 13)
+            p.drawString(50, height - 210, "2. Profil Karyawan")
+            p.setFont("Helvetica", 10)
+            lines = tw_pdf.wrap(profil_txt.replace("<b>", "").replace("</b>", ""), width=90)
+            curr_y = height - 230
+            for l in lines:
+                p.drawString(50, curr_y, l)
+                curr_y -= 14
+
+            # SHAP Top Drivers
+            curr_y -= 15
+            p.setFont("Helvetica-Bold", 13)
+            p.drawString(50, curr_y, "3. Faktor Pendorong Utama (SHAP Local Drivers)")
+            curr_y -= 20
+            p.setFont("Helvetica-Bold", 9)
+            p.drawString(50, curr_y, "Arah Dampak")
+            p.drawString(180, curr_y, "Fitur Pengaruh")
+            p.drawString(400, curr_y, "Nilai Input")
+            curr_y -= 8
+            p.setStrokeColorRGB(0.7, 0.7, 0.7)
+            p.line(50, curr_y, width - 50, curr_y)
+            curr_y -= 14
+
+            p.setFont("Helvetica", 9)
+            for d in res["contributions"][:6]:
+                impact_label = "[+] Mendorong Keluar" if d["direction"] == "naik" else "[-] Menahan Bertahan"
+                p.drawString(50, curr_y, impact_label)
+                p.drawString(180, curr_y, str(d["label"])[:35])
+                p.drawString(400, curr_y, str(d["input"]))
+                curr_y -= 15
+
+            # Recommendations
+            curr_y -= 15
+            p.setFont("Helvetica-Bold", 13)
+            p.drawString(50, curr_y, "4. Rekomendasi Tindakan Retensi")
+            curr_y -= 20
+            p.setFont("Helvetica", 10)
+            rec_lines = tw_pdf.wrap(res["recommendation"], width=90)
+            for rl in rec_lines:
+                p.drawString(50, curr_y, rl)
+                curr_y -= 14
+
+            p.showPage()
+            p.save()
+
+            st.download_button(
+                label="📄 Unduh Laporan Audit PDF",
+                data=buffer.getvalue(),
+                file_name="sentinel_retention_report.pdf",
+                mime="application/pdf",
+            )
+
         except requests.exceptions.ConnectionError:
-            st.error(f"Tidak terhubung ke inference API ({API_URL}). Jalankan: uvicorn api.main:app --reload")
-        except requests.exceptions.Timeout:
-            st.error("Request timeout — model sedang memproses, coba lagi.")
-        except requests.exceptions.HTTPError as e:
-            st.error(f"API error: {e.response.text}")
+            st.error(f"Gagal menghubungi Inference API di {API_URL}. Pastikan backend sudah aktif: `uvicorn api.main:app --port 8000`")
         except Exception as e:
-            st.error(f"Terjadi kesalahan: {e}")
+            st.error(f"Terjadi kesalahan pemrosesan: {e}")
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 2: ANALITIK GLOBAL & MONITORING
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "Analitik Global":
+    # Analytics Hero Banner
+    st.markdown("""
+    <div class="hero-banner">
+      <div class="hero-left">
+        <div class="hero-tag">
+          <span class="live-dot"></span> OPERATIONAL MONITORING & GLOBAL METRICS
+        </div>
+        <h1 class="hero-title">Dashboard Analitik & Monitoring Model</h1>
+        <p class="hero-desc">
+          Pemantauan distribusi risiko karyawan secara korporat, faktor global model, dan audit trail riwayat keputusan.
+        </p>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
 
-
-# ══ PAGE: ANALITIK ════════════════════════════════════════════════════════════
-elif "Analitik" in page:
-    header("Operations", "Analitik & Model Insight", "Riwayat keputusan, tren, dan faktor global model")
-
-    # Global feature importance (independen dari riwayat)
+    # Fetch Global Feature Importance
     try:
-        fi = requests.get(f"{API_URL}/feature-importance?top=12", timeout=8).json()
+        fi = requests.get(f"{API_URL}/feature-importance?top=12", timeout=5).json()
     except Exception:
         fi = []
 
+    # Fetch Past Predictions
     try:
-        r = requests.get(f"{API_URL}/predictions?limit=100", timeout=10)
-        r.raise_for_status()
-        rows = r.json()
-    except requests.exceptions.ConnectionError:
-        rows = None
-        st.error(f"Tidak terhubung ke inference API ({API_URL}).")
+        resp = requests.get(f"{API_URL}/predictions?limit=100", timeout=5)
+        rows = resp.json() if resp.status_code == 200 else []
+    except Exception:
+        rows = []
 
-    if rows is not None:
-        if not rows:
-            st.info("Belum ada prediksi tercatat. Mulai dari menu Prediksi Risiko.")
+    if not rows:
+        st.info("Belum ada sesi prediksi yang tercatat di database lokal. Jalankan analisis di menu **Prediksi Risiko** untuk melihat metrik agregat.")
+        if fi:
+            st.markdown("<div class='card-header'>Faktor Attrition Paling Berpengaruh (Global Feature Importance)</div>", unsafe_allow_html=True)
+            dfi = pd.DataFrame(fi).sort_values("importance")
+            figi = go.Figure(go.Bar(
+                x=dfi["importance"], y=dfi["label"], orientation="h",
+                marker=dict(color="#0284c7")
+            ))
+            figi.update_layout(xaxis_title="Importance Score (Random Forest Gini)")
+            st.plotly_chart(clean_plotly_theme(figi, height=380), use_container_width=True)
+    else:
+        df = pd.DataFrame(rows)
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        total_sessions = len(df)
+        high_risk_count = int((df["risk_level"] == "High").sum())
+        med_risk_count = int((df["risk_level"] == "Medium").sum())
+        avg_prob = df["probability"].mean() * 100
+
+        # KPI Metrics Grid
+        st.markdown(f"""
+        <div class="kpi-row">
+          <div class="kpi-card">
+            <div class="kpi-title">Total Evaluasi</div>
+            <div class="kpi-value">{total_sessions}</div>
+            <div class="kpi-desc">Sesi karyawan tercatat</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">Risiko Tinggi (Intervensi)</div>
+            <div class="kpi-value" style="color:#f43f5e">{high_risk_count}</div>
+            <div class="kpi-desc">Prioritas tindakan retensi</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">Risiko Sedang (Waspada)</div>
+            <div class="kpi-value" style="color:#f59e0b">{med_risk_count}</div>
+            <div class="kpi-desc">Pantau perkembangan berkala</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title">Rata-rata Flight Risk</div>
+            <div class="kpi-value" style="color:#38bdf8">{avg_prob:.1f}%</div>
+            <div class="kpi-desc">Probabilitas agregat</div>
+          </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        col_a, col_b = st.columns([1.3, 1], gap="large")
+        with col_a:
+            st.markdown("<div class='card-header'>Faktor Attrition Paling Berpengaruh (Global Feature Importance)</div>", unsafe_allow_html=True)
             if fi:
-                st.markdown('<div class="section-h">Faktor Pendorong Attrition (Global)</div>', unsafe_allow_html=True)
                 dfi = pd.DataFrame(fi).sort_values("importance")
                 figi = go.Figure(go.Bar(
                     x=dfi["importance"], y=dfi["label"], orientation="h",
-                    marker=dict(color=dfi["importance"],
-                                colorscale=[[0, "#0e7c6b"], [1, "#2dd4bf"]])))
-                figi.update_layout(xaxis_title="Importance")
-                st.plotly_chart(plotly_dark(figi, 420), use_container_width=True)
+                    marker=dict(color="#0284c7")
+                ))
+                figi.update_layout(xaxis_title="Importance Score (Random Forest)")
+                st.plotly_chart(clean_plotly_theme(figi, height=340), use_container_width=True)
+        with col_b:
+            st.markdown("<div class='card-header'>Distribusi Tingkat Risiko</div>", unsafe_allow_html=True)
+            fig_pie = px.pie(
+                df, names="risk_level", hole=0.6,
+                color="risk_level",
+                color_discrete_map={"Low": "#10b981", "Medium": "#f59e0b", "High": "#f43f5e"}
+            )
+            fig_pie.update_traces(textinfo="percent", textfont_color="#ffffff")
+            st.plotly_chart(clean_plotly_theme(fig_pie, height=340), use_container_width=True)
+
+        # Watchlist Table
+        st.markdown("<div class='card-header' style='margin-top:1rem'>Watchlist Karyawan Prioritas Retensi (Risiko Tinggi)</div>", unsafe_allow_html=True)
+        high_risk_df = df[df["risk_level"] == "High"].sort_values("probability", ascending=False)
+        if not high_risk_df.empty:
+            table_display = high_risk_df[["timestamp", "probability", "prediction"]].copy()
+            table_display.columns = ["Waktu Prediksi", "Probabilitas Keluar", "Status"]
+            table_display["Probabilitas Keluar"] = table_display["Probabilitas Keluar"].apply(lambda p: f"{p * 100:.1f}%")
+            st.dataframe(table_display, use_container_width=True, hide_index=True)
         else:
-            df = pd.DataFrame(rows)
-            df["timestamp"] = pd.to_datetime(df["timestamp"])
-            total = len(df)
-            high = int((df["risk_level"] == "High").sum())
-            med = int((df["risk_level"] == "Medium").sum())
-            avg = df["probability"].mean() * 100
+            st.caption("Belum ada karyawan dengan kategori risiko tinggi yang tercatat.")
 
-            st.markdown(f"""
-            <div class="kpi-grid">
-              <div class="kpi"><div class="kpi-label">Total Prediksi</div><div class="kpi-value">{total}</div><div class="kpi-foot">sesi tercatat</div></div>
-              <div class="kpi"><div class="kpi-label">Risiko Tinggi</div><div class="kpi-value" style="color:#fb7185">{high}</div><div class="kpi-foot">perlu intervensi</div></div>
-              <div class="kpi"><div class="kpi-label">Risiko Sedang</div><div class="kpi-value" style="color:#fbbf24">{med}</div><div class="kpi-foot">pantau berkala</div></div>
-              <div class="kpi"><div class="kpi-label">Rata-rata Skor</div><div class="kpi-value" style="color:#5eead4">{avg:.0f}%</div><div class="kpi-foot">probabilitas</div></div>
-            </div>
-            """, unsafe_allow_html=True)
-
-            a, b = st.columns([1.3, 1], gap="large")
-            with a:
-                st.markdown('<div class="section-h">Faktor Pendorong Attrition (Global)</div>', unsafe_allow_html=True)
-                if fi:
-                    dfi = pd.DataFrame(fi).sort_values("importance")
-                    figi = go.Figure(go.Bar(
-                        x=dfi["importance"], y=dfi["label"], orientation="h",
-                        marker=dict(color=dfi["importance"],
-                                    colorscale=[[0, "#0e7c6b"], [1, "#2dd4bf"]])))
-                    figi.update_layout(xaxis_title="Importance")
-                    st.plotly_chart(plotly_dark(figi, 400), use_container_width=True)
-                else:
-                    st.info("Feature importance tidak tersedia.")
-            with b:
-                st.markdown('<div class="section-h">Distribusi Risiko</div>', unsafe_allow_html=True)
-                figp = px.pie(df, names="risk_level", hole=0.64,
-                              color="risk_level",
-                              color_discrete_map={"Low": "#2dd4bf", "Medium": "#f59e0b", "High": "#f43f5e"})
-                figp.update_traces(textinfo="percent", textfont_color="#fff",
-                                   marker=dict(line=dict(color="#06080c", width=3)))
-                st.plotly_chart(plotly_dark(figp, 300), use_container_width=True)
-                split = df["prediction"].map({"Will Leave": "Berisiko Keluar", "Will Stay": "Bertahan"}).value_counts()
-                figs = go.Figure(go.Bar(x=split.values, y=split.index, orientation="h",
-                                        marker_color=["#f43f5e", "#2dd4bf"][:len(split)]))
-                st.plotly_chart(plotly_dark(figs, 150), use_container_width=True)
-
-            c, d = st.columns(2, gap="large")
-            with c:
-                st.markdown('<div class="section-h">Tren Skor Risiko</div>', unsafe_allow_html=True)
-                dft = df.sort_values("timestamp")
-                figt = go.Figure(go.Scatter(x=dft["timestamp"], y=dft["probability"] * 100,
-                                            mode="lines+markers", line=dict(color="#2dd4bf", width=2),
-                                            fill="tozeroy", fillcolor="rgba(45,212,191,0.12)", marker=dict(size=5)))
-                figt.update_layout(yaxis_title="Probabilitas (%)")
-                st.plotly_chart(plotly_dark(figt, 300), use_container_width=True)
-            with d:
-                st.markdown('<div class="section-h">Distribusi Probabilitas</div>', unsafe_allow_html=True)
-                figh = px.histogram(df, x="probability", nbins=20, color_discrete_sequence=["#2dd4bf"])
-                figh.update_layout(xaxis_title="Probabilitas", yaxis_title="Jumlah", bargap=0.08)
-                st.plotly_chart(plotly_dark(figh, 300), use_container_width=True)
-
-            wl = df[df["risk_level"] == "High"].sort_values("probability", ascending=False)
-            if not wl.empty:
-                st.markdown('<div class="section-h">Watchlist Risiko Tinggi</div>', unsafe_allow_html=True)
-                wt = wl[["timestamp", "probability"]].head(10).copy()
-                wt.columns = ["Waktu", "Probabilitas"]
-                wt["Probabilitas"] = wt["Probabilitas"].apply(lambda x: f"{x * 100:.1f}%")
-                st.dataframe(wt, use_container_width=True, hide_index=True)
-
-            st.markdown('<div class="section-h">Peta Risiko 3D · Sesi Prediksi</div>', unsafe_allow_html=True)
-            fig3 = go.Figure(go.Scatter3d(
-                x=df.index, y=df["probability"] * 100,
-                z=df["timestamp"].astype("int64") // 10**9,
-                mode="markers",
-                marker=dict(
-                    size=6, opacity=0.85,
-                    color=df["probability"],
-                    colorscale=[[0, "#2dd4bf"], [0.5, "#fbbf24"], [1, "#f43f5e"]],
-                    colorbar=dict(title="Prob.", tickfont=dict(color="#8a97a8"), title_font=dict(color="#8a97a8")),
-                    line=dict(color="rgba(255,255,255,0.2)", width=0.5),
-                ),
-                text=df["risk_level"],
-                hovertemplate="Sesi #%{x}<br>Probabilitas: %{y:.1f}%<br>Risiko: %{text}<extra></extra>",
-            ))
-            fig3.update_layout(scene=dict(
-                xaxis=dict(title="Urutan Sesi", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                yaxis=dict(title="Probabilitas (%)", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                zaxis=dict(title="Waktu", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                bgcolor="rgba(0,0,0,0)",
-            ))
-            fig3 = plotly_dark_3d(fig3, height=460)
-            fig3.update_layout(scene=dict(
-                xaxis=dict(title="Urutan Sesi", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                yaxis=dict(title="Probabilitas (%)", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                zaxis=dict(title="Waktu", visible=True, color="#56616f", gridcolor="rgba(255,255,255,0.06)"),
-                bgcolor="rgba(0,0,0,0)",
-            ))
-            st.plotly_chart(fig3, use_container_width=True, config={"displayModeBar": False})
-            st.caption("Drag untuk memutar sudut pandang · Scroll untuk zoom in/out · Hover titik untuk detail sesi")
-
-            st.markdown('<div class="section-h">Model Monitoring (Data Drift)</div>', unsafe_allow_html=True)
+        if st.button("Hapus Riwayat Sesi"):
             try:
-                import json
-                inputs_df = pd.DataFrame([json.loads(x) for x in df["input_payload"]])
-                if "Age" in inputs_df.columns:
-                    fig_drift = go.Figure()
-                    fig_drift.add_trace(go.Histogram(x=inputs_df["Age"], name="Live Data", marker_color="#2dd4bf", opacity=0.7))
-                    # Baseline IBM HR Analytics Age distribution (mocked normally for illustration)
-                    baseline_age = np.random.normal(36.9, 9.1, max(1000, len(inputs_df)*5))
-                    fig_drift.add_trace(go.Histogram(x=baseline_age, name="Training Data", marker_color="#f43f5e", opacity=0.6))
-                    fig_drift.update_layout(barmode='overlay', title="Distribusi Usia: Live vs Training", xaxis_title="Usia (Age)")
-                    st.plotly_chart(plotly_dark(fig_drift, 300), use_container_width=True)
-                    st.caption("Perbandingan distribusi input fitur utama (Usia) terhadap baseline data training. Pergeseran signifikan mengindikasikan Data Drift yang butuh retraining.")
-            except Exception:
-                pass
-
-
-
-            st.markdown('<div class="section-h">Riwayat Terbaru</div>', unsafe_allow_html=True)
-            t = df[["timestamp", "probability", "prediction", "risk_level"]].copy()
-            t.columns = ["Waktu", "Probabilitas", "Prediksi", "Risiko"]
-            t["Probabilitas"] = t["Probabilitas"].apply(lambda x: f"{x * 100:.1f}%")
-            t["Prediksi"] = t["Prediksi"].map({"Will Leave": "Berisiko Keluar", "Will Stay": "Bertahan"})
-            st.dataframe(t, use_container_width=True, hide_index=True)
-            if st.button("Hapus Semua Riwayat"):
                 requests.delete(f"{API_URL}/predictions")
-                st.success("Riwayat dihapus.")
+                st.success("Riwayat berhasil dibersihkan.")
                 st.rerun()
+            except Exception as e:
+                st.error(f"Gagal menghapus riwayat: {e}")
 
 
-# ══ PAGE: TENTANG ═════════════════════════════════════════════════════════════
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 3: TENTANG & METODOLOGI MODEL
+# ══════════════════════════════════════════════════════════════════════════════
 else:
-    header("Overview", "Tentang Sentinel", "Sistem machine learning untuk retensi karyawan proaktif")
-    a, b = st.columns(2, gap="large")
-    with a:
-        st.markdown("""
-        <div class="panel">
-          <div class="section-h">Masalah Bisnis</div>
-          <p style="font-size:14px;color:#cbd5e1;line-height:1.75">
-            Turnover karyawan menelan biaya <b style="color:#5eead4">50–200% gaji tahunan</b> per orang
-            untuk rekrutmen, pelatihan, dan hilangnya produktivitas. Tim HR umumnya baru bertindak
-            <i>setelah</i> surat resign masuk — sudah terlambat.</p>
+    # About Hero Banner
+    st.markdown("""
+    <div class="hero-banner">
+      <div class="hero-left">
+        <div class="hero-tag">
+          <span class="live-dot"></span> ARCHITECTURE & VERIFIED BENCHMARKS
         </div>
-        <div class="panel">
-          <div class="section-h">Solusi</div>
-          <p style="font-size:14px;color:#cbd5e1;line-height:1.75">
-            Model <b style="color:#5eead4">Random Forest</b> memprediksi risiko attrition dari 44 fitur,
-            dan <b style="color:#5eead4">SHAP</b> menjelaskan <i>kenapa</i> tiap keputusan diambil — sehingga
-            HR bisa bertindak tepat sasaran, bukan menebak.</p>
+        <h1 class="hero-title">Tentang Sentinel & Integritas Metodologi</h1>
+        <p class="hero-desc">
+          Dokumentasi teknis menyeluruh: analisis trade-off bisnis, arsitektur microservice, dan hasil verifikasi evaluasi ML.
+        </p>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    col1, col2 = st.columns(2, gap="large")
+    with col1:
+        st.markdown("""
+        <div class="card">
+          <div class="card-header">Latar Belakang Masalah Bisnis</div>
+          <p style="font-size:0.9rem;color:#cbd5e1;line-height:1.6">
+            Turnover karyawan menimbulkan biaya signifikan bagi korporasi—berkisar antara <b>50% hingga 200% dari gaji tahunan karyawan</b> 
+            untuk rekrutmen pengganti, onboarding, dan kehilangan produktivitas. Tim HR umumnya bertindak secara reaktif setelah surat resign masuk.
+          </p>
+          <p style="font-size:0.9rem;color:#cbd5e1;line-height:1.6">
+            <b>Sentinel</b> mentransformasi pendekatan tersebut menjadi proaktif dengan memprediksi potensi *flight risk* lebih awal, 
+            disertai faktor penjelasan pendorong (*explainability*) agar intervensi manajemen tepat sasaran.
+          </p>
         </div>
         """, unsafe_allow_html=True)
-    with b:
+
         st.markdown("""
-        <div class="panel">
-          <div class="section-h">Tech Stack</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-            <div class="tech-chip"><div class="tech-k" style="color:#2dd4bf">MODEL</div><div class="tech-v">scikit-learn · RF<br>SMOTE · SHAP</div></div>
-            <div class="tech-chip"><div class="tech-k" style="color:#10b981">API</div><div class="tech-v">FastAPI<br>SQLAlchemy · SQLite</div></div>
-            <div class="tech-chip"><div class="tech-k" style="color:#f59e0b">UI</div><div class="tech-v">Streamlit<br>Plotly</div></div>
-            <div class="tech-chip"><div class="tech-k" style="color:#f43f5e">DEVOPS</div><div class="tech-v">Docker<br>GitHub Actions</div></div>
-          </div>
+        <div class="card">
+          <div class="card-header">Arsitektur & Tech Stack</div>
+          <p style="font-size:0.88rem;color:#94a3b8;line-height:1.6">
+            • <b>Machine Learning:</b> Scikit-Learn Random Forest Classifier + Imbalanced-Learn (SMOTE Pipeline)<br>
+            • <b>Explainability:</b> SHAP TreeExplainer untuk atribusi lokal dan global<br>
+            • <b>Backend Service:</b> FastAPI + SQLAlchemy (Database Logging) + Pydantic V2<br>
+            • <b>User Interface:</b> Streamlit + Plotly Data Visualization<br>
+            • <b>DevOps & CI/CD:</b> Docker Containerization + GitHub Actions Automated Testing
+          </p>
         </div>
-        <div class="panel">
-          <div class="section-h">Performa Model</div>
-          <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr)">
-            <div class="kpi"><div class="kpi-label">ROC-AUC</div><div class="kpi-value" style="font-size:24px">0.78</div></div>
-            <div class="kpi"><div class="kpi-label">Recall</div><div class="kpi-value" style="font-size:24px;color:#5eead4">0.70</div></div>
-            <div class="kpi"><div class="kpi-label">F1</div><div class="kpi-value" style="font-size:24px">0.49</div></div>
+        """, unsafe_allow_html=True)
+
+    with col2:
+        st.markdown("""
+        <div class="card">
+          <div class="card-header">Metrik Evaluasi Model (Verified)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:1rem">
+            <div style="background:#0f172a;padding:12px;border-radius:8px;border:1px solid #1e293b">
+              <div style="font-size:11px;color:#64748b;font-weight:600">TEST ROC-AUC</div>
+              <div style="font-size:22px;font-weight:700;color:#f8fafc;font-family:'JetBrains Mono'">0.782</div>
+              <div style="font-size:11px;color:#94a3b8">Holdout test set (294 sampel)</div>
+            </div>
+            <div style="background:#0f172a;padding:12px;border-radius:8px;border:1px solid #1e293b">
+              <div style="font-size:11px;color:#64748b;font-weight:600">5-FOLD CV AUC</div>
+              <div style="font-size:22px;font-weight:700;color:#38bdf8;font-family:'JetBrains Mono'">0.822 ± 0.030</div>
+              <div style="font-size:11px;color:#94a3b8">Stratified K-Fold (Training)</div>
+            </div>
+            <div style="background:#0f172a;padding:12px;border-radius:8px;border:1px solid #1e293b">
+              <div style="font-size:11px;color:#64748b;font-weight:600">RECALL (TUNED)</div>
+              <div style="font-size:22px;font-weight:700;color:#10b981;font-family:'JetBrains Mono'">70.2%</div>
+              <div style="font-size:11px;color:#94a3b8">Threshold operasional 0.28</div>
+            </div>
+            <div style="background:#0f172a;padding:12px;border-radius:8px;border:1px solid #1e293b">
+              <div style="font-size:11px;color:#64748b;font-weight:600">TEST F1-SCORE</div>
+              <div style="font-size:22px;font-weight:700;color:#f8fafc;font-family:'JetBrains Mono'">0.49</div>
+              <div style="font-size:11px;color:#94a3b8">Trade-off presisi vs recall</div>
+            </div>
           </div>
-          <p style="font-size:12.5px;color:#8a97a8;margin-top:14px;line-height:1.6">
-            IBM HR Analytics · 1.470 karyawan · ~16% attrition. Threshold dituning ke ~0.28
-            untuk memaksimalkan recall (menangkap karyawan berisiko).</p>
+          <p style="font-size:0.85rem;color:#94a3b8;line-height:1.5;margin:0">
+            <b>Catatan Kalibrasi Threshold:</b> Threshold model disesuaikan ke <b>0.28</b> untuk memprioritaskan sensitivitas deteksi dini (Recall 70.2%). Dalam konteks retensi karyawan, biaya kegagalan mendeteksi karyawan yang akan resign jauh lebih tinggi dibanding biaya pemeriksaan preventif.
+          </p>
         </div>
         """, unsafe_allow_html=True)
