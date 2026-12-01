@@ -8,13 +8,11 @@ import json
 import os
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import requests
-import shap
 import streamlit as st
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -55,6 +53,11 @@ def _orig_of(name, num_cols, cat_cols):
 @st.cache_resource
 def load_standalone_artifacts():
     if not MODEL_PATH.exists():
+        return None
+    try:
+        import joblib
+        import shap
+    except ImportError:
         return None
     threshold = DEFAULT_THRESHOLD
     try:
