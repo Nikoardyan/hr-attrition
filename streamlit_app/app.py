@@ -57,33 +57,33 @@ def load_standalone_artifacts():
     try:
         import joblib
         import shap
-    except ImportError:
-        return None
-    threshold = DEFAULT_THRESHOLD
-    try:
-        with open(METRICS_PATH) as f:
-            threshold = float(json.load(f).get("best_threshold", DEFAULT_THRESHOLD))
+        threshold = DEFAULT_THRESHOLD
+        try:
+            with open(METRICS_PATH) as f:
+                threshold = float(json.load(f).get("best_threshold", DEFAULT_THRESHOLD))
+        except Exception:
+            pass
+        model = joblib.load(MODEL_PATH)
+        prep = model.named_steps["preprocessor"]
+        rf = model.named_steps["rf"]
+        num_cols = list(prep.transformers_[0][2])
+        cat_cols = list(prep.transformers_[1][2])
+        ohe = prep.named_transformers_["cat"]
+        feat_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
+        explainer = shap.TreeExplainer(rf)
+        agg = {}
+        for n, imp in zip(feat_names, rf.feature_importances_):
+            o = _orig_of(n, num_cols, cat_cols)
+            agg[o] = agg.get(o, 0.0) + float(imp)
+        global_importance = dict(sorted(agg.items(), key=lambda kv: kv[1], reverse=True))
+        return {
+            "model": model, "prep": prep, "rf": rf,
+            "num_cols": num_cols, "cat_cols": cat_cols,
+            "feat_names": feat_names, "explainer": explainer,
+            "threshold": threshold, "global_importance": global_importance,
+        }
     except Exception:
-        pass
-    model = joblib.load(MODEL_PATH)
-    prep = model.named_steps["preprocessor"]
-    rf = model.named_steps["rf"]
-    num_cols = list(prep.transformers_[0][2])
-    cat_cols = list(prep.transformers_[1][2])
-    ohe = prep.named_transformers_["cat"]
-    feat_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
-    explainer = shap.TreeExplainer(rf)
-    agg = {}
-    for n, imp in zip(feat_names, rf.feature_importances_):
-        o = _orig_of(n, num_cols, cat_cols)
-        agg[o] = agg.get(o, 0.0) + float(imp)
-    global_importance = dict(sorted(agg.items(), key=lambda kv: kv[1], reverse=True))
-    return {
-        "model": model, "prep": prep, "rf": rf,
-        "num_cols": num_cols, "cat_cols": cat_cols,
-        "feat_names": feat_names, "explainer": explainer,
-        "threshold": threshold, "global_importance": global_importance,
-    }
+        return None
 
 
 def _risk_level(p):
