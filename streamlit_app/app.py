@@ -2,16 +2,19 @@
 Sentinel — HR Attrition Intelligence Platform
 Enterprise Decision Support System powered by Machine Learning & SHAP Explainability.
 """
+from datetime import datetime
 import io
 import json
 import os
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import requests
+import shap
 import streamlit as st
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -20,6 +23,127 @@ import textwrap as tw_pdf
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "data" / "raw" / "WA_Fn-UseC_-HR-Employee-Attrition.csv"
+MODEL_PATH = ROOT / "models" / "attrition_model_rf.joblib"
+METRICS_PATH = ROOT / "models" / "metrics_rf.json"
+DEFAULT_THRESHOLD = 0.28
+
+LABELS = {
+    "Age": "Usia", "BusinessTravel": "Perjalanan Dinas", "DailyRate": "Daily Rate",
+    "Department": "Departemen", "DistanceFromHome": "Jarak dari Rumah", "Education": "Pendidikan",
+    "EducationField": "Bidang Studi", "EnvironmentSatisfaction": "Kepuasan Lingkungan",
+    "Gender": "Jenis Kelamin", "HourlyRate": "Hourly Rate", "JobInvolvement": "Keterlibatan Kerja",
+    "JobLevel": "Level Jabatan", "JobRole": "Posisi", "JobSatisfaction": "Kepuasan Kerja",
+    "MaritalStatus": "Status Pernikahan", "MonthlyIncome": "Gaji Bulanan", "MonthlyRate": "Monthly Rate",
+    "NumCompaniesWorked": "Jumlah Perusahaan", "OverTime": "Lembur", "PercentSalaryHike": "Kenaikan Gaji",
+    "PerformanceRating": "Rating Performa", "RelationshipSatisfaction": "Kepuasan Hubungan",
+    "StockOptionLevel": "Opsi Saham", "TotalWorkingYears": "Total Pengalaman",
+    "TrainingTimesLastYear": "Pelatihan", "WorkLifeBalance": "Work-Life Balance",
+    "YearsAtCompany": "Lama di Perusahaan", "YearsInCurrentRole": "Lama di Posisi",
+    "YearsSinceLastPromotion": "Sejak Promosi", "YearsWithCurrManager": "Lama dgn Manajer",
+}
+
+
+def _orig_of(name, num_cols, cat_cols):
+    if name in num_cols:
+        return name
+    for c in cat_cols:
+        if name.startswith(c + "_"):
+            return c
+    return name
+
+
+@st.cache_resource
+def load_standalone_artifacts():
+    if not MODEL_PATH.exists():
+        return None
+    threshold = DEFAULT_THRESHOLD
+    try:
+        with open(METRICS_PATH) as f:
+            threshold = float(json.load(f).get("best_threshold", DEFAULT_THRESHOLD))
+    except Exception:
+        pass
+    model = joblib.load(MODEL_PATH)
+    prep = model.named_steps["preprocessor"]
+    rf = model.named_steps["rf"]
+    num_cols = list(prep.transformers_[0][2])
+    cat_cols = list(prep.transformers_[1][2])
+    ohe = prep.named_transformers_["cat"]
+    feat_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
+    explainer = shap.TreeExplainer(rf)
+    agg = {}
+    for n, imp in zip(feat_names, rf.feature_importances_):
+        o = _orig_of(n, num_cols, cat_cols)
+        agg[o] = agg.get(o, 0.0) + float(imp)
+    global_importance = dict(sorted(agg.items(), key=lambda kv: kv[1], reverse=True))
+    return {
+        "model": model, "prep": prep, "rf": rf,
+        "num_cols": num_cols, "cat_cols": cat_cols,
+        "feat_names": feat_names, "explainer": explainer,
+        "threshold": threshold, "global_importance": global_importance,
+    }
+
+
+def _risk_level(p):
+    return "Low" if p < 0.30 else ("Medium" if p < 0.60 else "High")
+
+
+def _recommendation(p):
+    if p < 0.30:
+        return "Low risk. Continue regular engagement check-ins."
+    if p < 0.60:
+        return ("Medium risk. Schedule a 1-on-1 to discuss career growth, "
+                "workload, and satisfaction.")
+    return ("High risk. Immediate retention conversation recommended. "
+            "Review compensation, role fit, and work-life balance.")
+
+
+def local_explain(payload, art):
+    df = pd.DataFrame([payload])
+    prob = float(art["model"].predict_proba(df)[0][1])
+    pred = "Will Leave" if prob >= art["threshold"] else "Will Stay"
+    risk = _risk_level(prob)
+    rec = _recommendation(prob)
+
+    X = art["prep"].transform(df)
+    sv = art["explainer"].shap_values(X)
+    if isinstance(sv, list):
+        contrib = np.array(sv[1])[0]
+    else:
+        arr = np.asarray(sv)
+        contrib = arr[0, :, 1] if arr.ndim == 3 else arr[0]
+
+    ev = art["explainer"].expected_value
+    base = float(ev[1]) if np.ndim(ev) else float(ev)
+
+    agg = {}
+    for n, v in zip(art["feat_names"], contrib):
+        o = _orig_of(n, art["num_cols"], art["cat_cols"])
+        agg[o] = agg.get(o, 0.0) + float(v)
+
+    items = sorted(agg.items(), key=lambda kv: abs(kv[1]), reverse=True)[:8]
+    contributions = [{
+        "feature": o, "label": LABELS.get(o, o), "value": round(v, 4),
+        "input": payload.get(o), "direction": "naik" if v > 0 else "turun",
+    } for o, v in items]
+
+    if "local_predictions" not in st.session_state:
+        st.session_state["local_predictions"] = []
+    st.session_state["local_predictions"].insert(0, {
+        "timestamp": datetime.utcnow().isoformat(),
+        "probability": prob,
+        "prediction": pred,
+        "risk_level": risk,
+    })
+
+    return {
+        "probability": round(prob, 4), "prediction": pred, "risk_level": risk,
+        "recommendation": rec, "base_value": round(base, 4), "contributions": contributions,
+    }
+
+
+def local_feature_importance(art, top=12):
+    items = list(art["global_importance"].items())[:top]
+    return [{"feature": o, "label": LABELS.get(o, o), "importance": round(v, 4)} for o, v in items]
 
 # ── Page Configuration ────────────────────────────────────────────────────────
 st.set_page_config(
@@ -625,7 +749,7 @@ with st.sidebar:
 
     page = st.radio("Menu Navigasi", ["Prediksi Risiko", "Analitik Global", "Tentang & Metodologi"], label_visibility="collapsed")
 
-    # API Status Check
+    # API Status Check with Embedded Standalone Fallback
     api_online, model_loaded = False, False
     try:
         resp = requests.get(f"{API_URL}/health", timeout=2).json()
@@ -634,8 +758,16 @@ with st.sidebar:
     except Exception:
         pass
 
-    status_color = "#10b981" if (api_online and model_loaded) else "#f43f5e"
-    status_text = "Operational" if (api_online and model_loaded) else ("Offline" if not api_online else "Model Unloaded")
+    standalone_art = None if (api_online and model_loaded) else load_standalone_artifacts()
+    if api_online and model_loaded:
+        status_color = "#10b981"
+        status_text = "Operational (API)"
+    elif standalone_art is not None:
+        status_color = "#10b981"
+        status_text = "Operational (Embedded)"
+    else:
+        status_color = "#f43f5e"
+        status_text = "Offline" if not api_online else "Model Unloaded"
 
     st.markdown(f"""
     <div class="card" style="margin-top:1.5rem;padding:1.1rem">
@@ -821,10 +953,15 @@ if page == "Prediksi Risiko":
         }
 
         try:
-            with st.spinner("Menghubungkan ke inference engine & menghitung atribusi SHAP..."):
-                resp = requests.post(f"{API_URL}/explain", json=payload, timeout=20)
-            resp.raise_for_status()
-            res = resp.json()
+            with st.spinner("Menghitung skor risiko & atribusi SHAP..."):
+                if api_online and model_loaded:
+                    resp = requests.post(f"{API_URL}/explain", json=payload, timeout=20)
+                    resp.raise_for_status()
+                    res = resp.json()
+                elif standalone_art is not None:
+                    res = local_explain(payload, standalone_art)
+                else:
+                    raise RuntimeError("Model belum tersedia dan Inference API sedang offline.")
 
             prob = res["probability"]
             risk = res["risk_level"]
@@ -969,17 +1106,25 @@ elif page == "Analitik Global":
     """, unsafe_allow_html=True)
 
     # Fetch Global Feature Importance
-    try:
-        fi = requests.get(f"{API_URL}/feature-importance?top=12", timeout=5).json()
-    except Exception:
-        fi = []
+    fi = []
+    if api_online and model_loaded:
+        try:
+            fi = requests.get(f"{API_URL}/feature-importance?top=12", timeout=5).json()
+        except Exception:
+            fi = []
+    elif standalone_art is not None:
+        fi = local_feature_importance(standalone_art, top=12)
 
     # Fetch Past Predictions
-    try:
-        resp = requests.get(f"{API_URL}/predictions?limit=100", timeout=5)
-        rows = resp.json() if resp.status_code == 200 else []
-    except Exception:
-        rows = []
+    rows = []
+    if api_online and model_loaded:
+        try:
+            resp = requests.get(f"{API_URL}/predictions?limit=100", timeout=5)
+            rows = resp.json() if resp.status_code == 200 else []
+        except Exception:
+            rows = []
+    else:
+        rows = st.session_state.get("local_predictions", [])
 
     if not rows:
         st.info("Belum ada sesi prediksi yang tercatat di database lokal. Jalankan analisis di menu **Prediksi Risiko** untuk melihat metrik agregat.")
@@ -1060,7 +1205,9 @@ elif page == "Analitik Global":
 
         if st.button("Hapus Riwayat Sesi"):
             try:
-                requests.delete(f"{API_URL}/predictions")
+                if api_online and model_loaded:
+                    requests.delete(f"{API_URL}/predictions")
+                st.session_state["local_predictions"] = []
                 st.success("Riwayat berhasil dibersihkan.")
                 st.rerun()
             except Exception as e:
